@@ -31,5 +31,5 @@ public:
 	TCHAR *getPrefix(){return m_prefix;}
 	const TCHAR *getError() const { return m_error.c_str(); }
 	const TCHAR *getSavedPath() const { return m_savedPath.c_str(); }
-	bool SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR format[56]);
+	bool SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR format[56], const TCHAR *hostname = NULL);
 };
