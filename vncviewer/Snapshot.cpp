@@ -79,6 +79,22 @@ std::string datetime()
     return std::string(s);
 }
 
+static std::basic_string<TCHAR> ReplaceToken(const TCHAR *src, const TCHAR *token, const std::basic_string<TCHAR>& value)
+{
+	std::basic_string<TCHAR> out;
+	const size_t tokenLen = _tcslen(token);
+	for (const TCHAR *p = src; *p;) {
+		if (_tcsnicmp(p, token, tokenLen) == 0) {
+			out += value;
+			p += tokenLen;
+		}
+		else {
+			out += *p++;
+		}
+	}
+	return out;
+}
+
 static std::basic_string<TCHAR> SanitizeFileName(std::basic_string<TCHAR> name)
 {
 	for (auto& c : name) {
@@ -90,7 +106,7 @@ static std::basic_string<TCHAR> SanitizeFileName(std::basic_string<TCHAR> name)
 	return (start == std::basic_string<TCHAR>::npos) ? _T("") : name.substr(start, end - start + 1);
 }
 
-bool Snapshot::SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR imageFormat[56])
+bool Snapshot::SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR imageFormat[56], const TCHAR *hostname)
 {
 	m_error.clear();
 	m_savedPath.clear();
@@ -116,9 +132,12 @@ bool Snapshot::SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56],
 	if (!mime)
 		return fail(L"Unsupported snapshot image format", ERROR_INVALID_PARAMETER);
 
+	// Replace %hostname% token with the connected server's name
+	std::basic_string<TCHAR> folderExpanded =
+		ReplaceToken(m_folder, _T("%hostname%"), SanitizeFileName(hostname ? hostname : _T("")));
 	TCHAR expandedFolder[MAX_PATH];
-	DWORD length = ExpandEnvironmentStrings(m_folder, expandedFolder, _countof(expandedFolder));
-	m_savedPath = m_folder;
+	DWORD length = ExpandEnvironmentStrings(folderExpanded.c_str(), expandedFolder, _countof(expandedFolder));
+	m_savedPath = folderExpanded;
 	if (!length || length > _countof(expandedFolder))
 		return fail(L"Cannot expand snapshot folder", length ? ERROR_FILENAME_EXCED_RANGE : GetLastError());
 	TCHAR absoluteFolder[MAX_PATH];
@@ -134,7 +153,9 @@ bool Snapshot::SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56],
 		return fail(L"Snapshot folder is not a directory", ERROR_DIRECTORY);
 
 	TCHAR expandedPrefix[MAX_PATH];
-	length = ExpandEnvironmentStrings(m_prefix, expandedPrefix, _countof(expandedPrefix));
+	std::basic_string<TCHAR> prefixExpanded =
+		ReplaceToken(m_prefix, _T("%hostname%"), SanitizeFileName(hostname ? hostname : _T("")));
+	length = ExpandEnvironmentStrings(prefixExpanded.c_str(), expandedPrefix, _countof(expandedPrefix));
 	if (!length || length > _countof(expandedPrefix))
 		return fail(L"Cannot expand snapshot prefix", length ? ERROR_FILENAME_EXCED_RANGE : GetLastError());
 	if (!*expandedPrefix || SanitizeFileName(expandedPrefix) != expandedPrefix)
