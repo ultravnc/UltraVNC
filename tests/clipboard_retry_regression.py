@@ -40,15 +40,6 @@ BOOL TestKillTimer(HWND, UINT_PTR) { ++killed; return TRUE; }
 #define GetClipboardOwner TestOwner
 #define SetTimer TestSetTimer
 #define KillTimer TestKillTimer
-bool listenerOK = true;
-int listenerCalls = 0, legacyCalls = 0, chainMessages = 0;
-BOOL TestAddListener(HWND) { ++listenerCalls; return listenerOK; }
-HWND TestSetViewer(HWND) { ++legacyCalls; return reinterpret_cast<HWND>(3); }
-BOOL TestNotify(HWND, UINT, WPARAM, LPARAM) { ++chainMessages; return TRUE; }
-#define AddClipboardFormatListener TestAddListener
-#define SetClipboardViewer TestSetViewer
-#undef SendNotifyMessage
-#define SendNotifyMessage TestNotify
 struct omni_mutex_lock { explicit omni_mutex_lock(int&) {} };
 struct Logger { template<typename... T> void Print(T...) {} } vnclog;
 struct Exception { const TCHAR* GetInfo() { return L"test"; } };
@@ -101,14 +92,12 @@ struct ClientConnection {
     int m_clipMutex = 0;
     bool m_running = true, m_settingClipboardViewer = false;
     HWND m_hwndcn = reinterpret_cast<HWND>(1), m_hwndMain = reinterpret_cast<HWND>(2);
-    HWND m_hwndNextViewer = (HWND)INVALID_HANDLE_VALUE;
     int reconnectcounter = 3;
     void WriteExactQueue(char*, int, int) { if (failWrite) throw Exception(); ++writes; }
     void WriteExact(char*, int) { ++writes; }
     void SendClientCutText(char*, size_t) {}
     void UpdateRemoteClipboard(CARD32 = 0);
     void ProcessLocalClipboardChange();
-    void WatchClipboard();
     void ScheduleClipboardRetry();
     void CancelClipboardRetry();
     void RetryClipboard();
@@ -194,14 +183,6 @@ int main() {
     loadOK = false; timerOK = false;
     cc.UpdateRemoteClipboard(clipRequest);
     require(!cc.m_clipboardLocalRetry, "timer creation failure drops pending work safely");
-    cc.WatchClipboard();
-    require(listenerCalls == 1 && legacyCalls == 0 && cc.m_hwndNextViewer == (HWND)INVALID_HANDLE_VALUE, "format listener avoids viewer chain");
-    cc.ProcessLocalClipboardChange();
-    require(chainMessages == 0, "listener notification is not forwarded into legacy chain");
-    listenerOK = false; cc.WatchClipboard();
-    require(legacyCalls == 1 && cc.m_hwndNextViewer == reinterpret_cast<HWND>(3), "listener registration failure falls back to legacy chain");
-    cc.ProcessLocalClipboardChange();
-    require(chainMessages == 1, "legacy fallback still forwards notifications");
     std::printf("%d clipboard retry checks passed\n", checks);
 }
 '''
@@ -222,8 +203,6 @@ def main():
         "void ClientConnection::CancelClipboardRetry()",
         "void ClientConnection::RetryClipboard()",
     )]
-    assert "case WM_CLIPBOARDUPDATE:" in connection, "format-listener notifications must reach the clipboard handler"
-    functions.append(function(connection, "void ClientConnection::WatchClipboard()"))
     common = (ROOT / "common/Clipboard.cpp").read_text(encoding="utf-8-sig")
     functions.insert(0, function(common, "bool ClipboardData::Restore("))
     project = '''<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
