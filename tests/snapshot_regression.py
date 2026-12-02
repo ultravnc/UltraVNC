@@ -26,7 +26,7 @@ class Snapshot {
 public:
     static bool cancel;
     int DoDialogSnapshot(TCHAR*, TCHAR*) { return cancel ? FALSE : TRUE; }
-    bool SaveJpeg(HBITMAP, TCHAR*, TCHAR*, TCHAR*);
+    bool SaveJpeg(HBITMAP, TCHAR*, TCHAR*, TCHAR*, const TCHAR* = nullptr);
     const TCHAR* getError() const { return m_error.c_str(); }
     const TCHAR* getSavedPath() const { return m_savedPath.c_str(); }
 };
@@ -54,14 +54,14 @@ int wmain() {
     HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     require(bitmap != nullptr, "synthetic bitmap");
     wchar_t folder[MAX_PATH] = L"%UVNC_SNAPSHOT_TEST%\\nested\\\u4e2d";
-    wchar_t prefix[56] = L"capture";
+    wchar_t prefix[56] = L"%hostname%";
     wchar_t format[56] = L".jpeg";
     Snapshot first, second;
-    require(first.SaveJpeg(bitmap, folder, prefix, format), "expanded nested Unicode path saves");
+    require(first.SaveJpeg(bitmap, folder, prefix, format, L"pc:one"), "expanded nested Unicode path saves");
     std::wstring path = first.getSavedPath();
-    require(path.find(L"%") == std::wstring::npos && path.find(L"capture_") != std::wstring::npos, "environment resolved and prefix preserved");
+    require(path.find(L"%") == std::wstring::npos && path.find(L"pc_one") != std::wstring::npos, "tokens resolved and hostname sanitized");
     require(GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES, "saved file exists");
-    require(second.SaveJpeg(bitmap, folder, prefix, format), "second capture saves");
+    require(second.SaveJpeg(bitmap, folder, prefix, format, L"pc:one"), "second capture saves");
     require(path != second.getSavedPath(), "captures never overwrite");
     Gdiplus::GdiplusStartupInput input; ULONG_PTR token;
     require(Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok, "decoder startup");
@@ -73,29 +73,34 @@ int wmain() {
     DeleteFileW(path.c_str()); DeleteFileW(second.getSavedPath());
     for (const wchar_t* extension : { L".png", L".gif", L".bmp" }) {
         wcscpy_s(format, extension);
-        require(first.SaveJpeg(bitmap, folder, prefix, format), "supported encoder saves");
+        require(first.SaveJpeg(bitmap, folder, prefix, format, L"pc"), "supported encoder saves");
         DeleteFileW(first.getSavedPath());
     }
     wcscpy_s(format, L".invalid");
-    require(!first.SaveJpeg(bitmap, folder, prefix, format) && *first.getError(), "invalid encoder reports failure");
+    require(!first.SaveJpeg(bitmap, folder, prefix, format, L"pc") && *first.getError(), "invalid encoder reports failure");
     wcscpy_s(format, L".png");
     wcscpy_s(folder, root);
     wcscat_s(folder, L"\\missing:invalid");
-    require(!first.SaveJpeg(bitmap, folder, prefix, format) && *first.getError(), "invalid folder reports failure");
+    require(!first.SaveJpeg(bitmap, folder, prefix, format, L"pc") && *first.getError(), "invalid folder reports failure");
     folder[0] = 0; Snapshot::cancel = true;
-    require(!first.SaveJpeg(bitmap, folder, prefix, format) && !*first.getError(), "cancel is not a save error");
+    require(!first.SaveJpeg(bitmap, folder, prefix, format, L"pc") && !*first.getError(), "cancel is not a save error");
     Snapshot::cancel = false; wcscpy_s(folder, root);
     wmemset(prefix, L'x', 55); prefix[55] = 0;
-    require(first.SaveJpeg(bitmap, folder, prefix, format), "maximum prefix fits");
+    require(first.SaveJpeg(bitmap, folder, prefix, format, L"pc"), "maximum prefix fits");
     DeleteFileW(first.getSavedPath());
-    require(!first.SaveJpeg(nullptr, folder, prefix, format) && *first.getError(), "invalid bitmap rejected");
+    require(!first.SaveJpeg(nullptr, folder, prefix, format, L"pc") && *first.getError(), "invalid bitmap rejected");
     require(SetEnvironmentVariableW(L"UVNC_SNAPSHOT_LONG", std::wstring(MAX_PATH, L'x').c_str()) != 0, "long test environment");
     wcscpy_s(folder, L"%UVNC_SNAPSHOT_LONG%");
-    require(!first.SaveJpeg(bitmap, folder, prefix, format) && *first.getError(), "oversized expanded folder rejected");
+    require(!first.SaveJpeg(bitmap, folder, prefix, format, L"pc") && *first.getError(), "oversized expanded folder rejected");
     std::wstring longFolder = std::wstring(root) + L"\\" + std::wstring(MAX_PATH - wcslen(root) - 31, L'x');
     wcscpy_s(folder, longFolder.c_str());
-    require(!first.SaveJpeg(bitmap, folder, prefix, format) && *first.getError(), "oversized output path rejected");
+    require(!first.SaveJpeg(bitmap, folder, prefix, format, L"pc") && *first.getError(), "oversized output path rejected");
     RemoveDirectoryW(longFolder.c_str());
+    wcscpy_s(folder, root); wcscat_s(folder, L"\\%hostname%"); wcscpy_s(prefix, L"capture");
+    require(first.SaveJpeg(bitmap, folder, prefix, format, L"remote"), "hostname token in folder resolves");
+    DeleteFileW(first.getSavedPath());
+    std::wstring hostFolder = std::wstring(root) + L"\\remote";
+    RemoveDirectoryW(hostFolder.c_str());
     DeleteObject(bitmap);
     std::wstring nested = std::wstring(root) + L"\\nested\\\u4e2d";
     RemoveDirectoryW(nested.c_str());
@@ -114,6 +119,7 @@ def main():
     dialog = function(cpp, "BOOL CALLBACK Snapshot::DlgProc(")
     assert "_countof(_this->m_prefix)" in dialog, "snapshot prefix read exceeds buffer capacity"
     functions = [function(cpp, signature) for signature in (
+        "static std::basic_string<TCHAR> ReplaceToken(",
         "static std::basic_string<TCHAR> SanitizeFileName(",
         "bool Snapshot::SaveJpeg(",
         "int Snapshot::GetEncoderClsid(",
