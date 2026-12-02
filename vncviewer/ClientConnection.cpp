@@ -764,7 +764,8 @@ void ClientConnection::Run()
 		catch (CancelException &) {
 			throw;
 		}
-		catch (Exception &) {
+		catch (Exception &e) {
+			vnclog.Print(2, _T("Initial connection exception (session %p): %s\n"), this, e.GetInfo());
 			if (m_Is_Listening || Pressed_Cancel || forcedexit ||
 				m_autoReconnect == 0 || reconnectcounter <= 0)
 				throw;
