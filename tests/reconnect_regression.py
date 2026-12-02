@@ -172,6 +172,19 @@ int main() {
     try { initial.RunInitial(); } catch (Exception&) { failed = true; }
     require(!failed && attempts == 2, "initial quiet network failure retries successfully");
     reset();
+    ClientConnection lastChance;
+    lastChance.failuresLeft = lastChance.m_reconnectcounter;
+    lastChance.outcome = NetworkEOF;
+    try { lastChance.RunInitial(); } catch (Exception&) { failed = true; }
+    require(!failed && attempts == lastChance.m_reconnectcounter + 1 && messages == 0, "success on final initial retry does not queue a close");
+    reset();
+    ClientConnection exhaustedInitial;
+    exhaustedInitial.failuresLeft = 100;
+    exhaustedInitial.outcome = NetworkEOF;
+    bool exhausted = false;
+    try { exhaustedInitial.RunInitial(); } catch (Exception&) { exhausted = true; }
+    require(exhausted && attempts == exhaustedInitial.m_reconnectcounter + 1, "initial retry exhaustion is bounded");
+    reset();
     ClientConnection cancelInitial;
     cancelInitial.outcome = CancelPrompt;
     bool cancelled = false;
@@ -193,6 +206,7 @@ int main() {
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--revision")
+    parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug")
     parser.add_argument("--msbuild", type=pathlib.Path, default=MSBUILD)
     args = parser.parse_args()
     cpp = source("vncviewer/ClientConnection.cpp", args.revision)
@@ -232,13 +246,13 @@ def main():
 '''
     harness = HARNESS.replace("STATE_FIELDS", "\n".join(fields)).replace("FUNCTIONS", "\n\n".join(functions)).replace("THUMBPRINT", function(tls, "static bool GetCertificateThumbprint(")).replace("EXTRA_CHECKS", extra)
     project = '''<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-<ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
+<ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
 <PropertyGroup Label="Globals"><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
 <Import Project="$(VCTargetsPath)\\Microsoft.Cpp.Default.props" />
-<PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>v143</PlatformToolset><CharacterSet>Unicode</CharacterSet></PropertyGroup>
+<PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>v143</PlatformToolset><CharacterSet>Unicode</CharacterSet><UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries></PropertyGroup>
 <Import Project="$(VCTargetsPath)\\Microsoft.Cpp.props" />
 <PropertyGroup><VcpkgEnabled>false</VcpkgEnabled><OutDir>$(ProjectDir)out\\</OutDir><IntDir>$(ProjectDir)obj\\</IntDir></PropertyGroup>
-<ItemDefinitionGroup><ClCompile><LanguageStandard>stdcpp17</LanguageStandard><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>UNICODE;_UNICODE;_CRT_SECURE_NO_WARNINGS</PreprocessorDefinitions></ClCompile></ItemDefinitionGroup>
+<ItemDefinitionGroup><ClCompile><LanguageStandard>stdcpp17</LanguageStandard><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>UNICODE;_UNICODE;_CRT_SECURE_NO_WARNINGS</PreprocessorDefinitions><Optimization Condition="'$(Configuration)'=='Debug'">Disabled</Optimization><DebugInformationFormat Condition="'$(Configuration)'=='Debug'">ProgramDatabase</DebugInformationFormat></ClCompile><Link><GenerateDebugInformation Condition="'$(Configuration)'=='Debug'">true</GenerateDebugInformation></Link></ItemDefinitionGroup>
 <ItemGroup><ClCompile Include="reconnect.cpp" /></ItemGroup>
 <Import Project="$(VCTargetsPath)\\Microsoft.Cpp.targets" /></Project>'''
     with tempfile.TemporaryDirectory(prefix="uvnc-reconnect-") as directory:
@@ -246,7 +260,7 @@ def main():
         (folder / "Exception.h").write_text(exceptions, encoding="utf-8")
         (folder / "reconnect.cpp").write_text(harness, encoding="utf-8")
         (folder / "reconnect.vcxproj").write_text(project, encoding="utf-8")
-        subprocess.run([str(args.msbuild), str(folder / "reconnect.vcxproj"), "-p:Configuration=Release", "-p:Platform=x64", "-verbosity:minimal", "-nologo"], check=True)
+        subprocess.run([str(args.msbuild), str(folder / "reconnect.vcxproj"), f"-p:Configuration={args.configuration}", "-p:Platform=x64", "-verbosity:minimal", "-nologo"], check=True)
         subprocess.run([str(folder / "out/reconnect.exe")], check=True)
 
 
