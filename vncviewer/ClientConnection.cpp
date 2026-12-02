@@ -828,6 +828,7 @@ void ClientConnection::DoConnection(bool reconnect)
 	}
 
 	reconnectcounter=m_reconnectcounter;
+	vnclog.Print(2, _T("Connection initialized (session %p, reconnect %d, retry budget %d)\n"), this, reconnect, reconnectcounter);
 
 	havetobekilled=false;;
 }
@@ -849,6 +850,7 @@ DWORD WINAPI ReconnectThreadProc(LPVOID lpParameter)
 	}
 	catch (Exception &e)
 	{
+		vnclog.Print(2, _T("Reconnect exception (session %p, retry budget %d): %s\n"), cc, cc->reconnectcounter, e.GetInfo());
 		if( cc->m_autoReconnect == 0)
 			e.Report();
 		cc->reconnectcounter--;
@@ -875,6 +877,7 @@ void ClientConnection::Reconnect()
 	}
 	catch (Exception &e)
 	{
+		vnclog.Print(2, _T("Reconnect exception (session %p, retry budget %d): %s\n"), this, reconnectcounter, e.GetInfo());
 		if( m_autoReconnect == 0)
 			e.Report();
 		reconnectcounter--;
@@ -1636,8 +1639,12 @@ void ClientConnection::WatchClipboard()
 	// We don't want to send that.
 	//m_initialClipboardSeen = false;
 	m_settingClipboardViewer = true;
-	m_hwndNextViewer = SetClipboardViewer(m_hwndcn);
-	vnclog.Print(6, _T("SetClipboardViewer to 0x%08x; next is 0x%08x. Last error 0x%08x"), m_hwndcn, m_hwndNextViewer, GetLastError());
+	if (AddClipboardFormatListener(m_hwndcn)) {
+		m_hwndNextViewer = (HWND)INVALID_HANDLE_VALUE;
+	} else {
+		m_hwndNextViewer = SetClipboardViewer(m_hwndcn);
+		vnclog.Print(6, _T("SetClipboardViewer to 0x%08x; next is 0x%08x. Last error 0x%08x"), m_hwndcn, m_hwndNextViewer, GetLastError());
+	}
 	m_settingClipboardViewer = false;
 
 }
@@ -4858,6 +4865,7 @@ void ClientConnection::Createdib()
 // Close the socket, kill the thread.
 void ClientConnection::KillThread()
 {
+	CancelClipboardRetry();
 	ResetWheelInput();
 	m_bKillThread = true;
 	m_running = false;
@@ -4879,6 +4887,7 @@ void ClientConnection::KillThread()
 // We also need to cleanup some parts, especially those dealing with data streams
 void ClientConnection::SuspendThread()
 {
+	CancelClipboardRetry();
 	ResetWheelInput();
 	m_bKillThread = true;
 	m_running = false;
@@ -6059,8 +6068,9 @@ void* ClientConnection::run_undetached(void* arg) {
 				// yield();
 			}
 		}
-		catch (Exception &)
+		catch (Exception &e)
 		{
+			vnclog.Print(0, _T("Worker connection exception (session %p, retry budget %d): %s\n"), this, reconnectcounter, e.GetInfo());
 			// sf@2002
 			// m_pFileTransfer->m_fFileTransferRunning = false;
 			// m_pTextChat->m_fTextChatRunning = false;
@@ -7099,12 +7109,23 @@ void ClientConnection::ReadServerCutText()
 							omni_mutex_lock l(m_clipMutex);
 
 							ClipboardData newClipboard;
-
+							m_clipboardRetryData.clear();
+							m_clipboardLocalRetry = false;
+							DWORD sequence = GetClipboardSequenceNumber();
 							if (newClipboard.Restore(m_hwndcn, extendedClipboardDataMessage)) {
 								vnclog.Print(6, _T("Successfuly restored new clipboard data\n"));
 								m_clipboard.AcceptRemoteData(newClipboard);
 							} else {
 								vnclog.Print(6, _T("Failed to set new clipboard data\n"));
+								m_clipboard.m_requestedRemoteFormats = 0;
+								if (sequence == GetClipboardSequenceNumber() && newClipboard.Formats()) {
+									const BYTE* begin = extendedClipboardDataMessage.GetData();
+									m_clipboardRetryData.assign(begin, begin + extendedClipboardDataMessage.GetDataLength());
+									m_clipboardRetrySequence = sequence;
+									m_clipboardRetryAttempts = 0;
+									if (!PostMessage(m_hwndcn, WM_RETRYCLIPBOARD, 0, 0))
+										m_clipboardRetryData.clear();
+								}
 							}
 						}
 					}
@@ -7115,6 +7136,8 @@ void ClientConnection::ReadServerCutText()
 					CARD32 formats = extendedClipboardDataMessage.GetFlags() & clipFormatMask;
 					{
 						omni_mutex_lock l(m_clipMutex);
+						m_clipboardRetryData.clear();
+						m_clipboardLocalRetry = false;
 						m_clipboard.m_notifiedRemoteFormats = formats;
 						m_clipboard.m_requestedRemoteFormats = 0;
 					}
@@ -7123,12 +7146,8 @@ void ClientConnection::ReadServerCutText()
 				break;
 			case clipRequest:
 				if (!m_opts->m_DisableClipboard && !m_opts->m_ViewOnly) {
-					ClipboardData clipboardData;
-
 					// only need an owner window when setting clipboard data -- by using NULL we can rely on fewer locks
-					if (clipboardData.Load(NULL, true)) {
-						PostMessage(m_hwndcn, WM_UPDATEREMOTECLIPBOARD, extendedClipboardDataMessage.GetFlags(), NULL);						
-					}
+					PostMessage(m_hwndcn, WM_UPDATEREMOTECLIPBOARD, extendedClipboardDataMessage.GetFlags(), NULL);
 				}
 				break;
 			case clipPeek:		// respond with the currently available formats
@@ -8649,9 +8668,14 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 					case ID_SW:
 						{
 						Snapshot snapshot;
-						snapshot.SaveJpeg(_this->m_membitmap,_this->m_opts->m_document_folder, _this->m_opts->m_prefix,  _this->m_opts->m_imageFormat);
-						_tcscpy_s(_this->m_opts->m_document_folder,snapshot.getFolder());
-						_tcscpy_s(_this->m_opts->m_prefix, snapshot.getPrefix());
+						if (snapshot.SaveJpeg(_this->m_membitmap,_this->m_opts->m_document_folder, _this->m_opts->m_prefix, _this->m_opts->m_imageFormat)) {
+							_tcscpy_s(_this->m_opts->m_document_folder, snapshot.getFolder());
+							_tcscpy_s(_this->m_opts->m_prefix, snapshot.getPrefix());
+							vnclog.Print(2, _T("Snapshot saved: %s\n"), snapshot.getSavedPath());
+						} else if (*snapshot.getError()) {
+							vnclog.Print(0, _T("Snapshot failed: %s\n"), snapshot.getError());
+							MessageBox(hwnd, snapshot.getError(), L"UltraVNC Viewer - Snapshot", MB_OK | MB_ICONERROR);
+						}
 						}
 						//if (!_this->m_SWselect)
 						//{
@@ -9253,6 +9277,8 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 
 				case WM_CLOSE:
 				{
+					vnclog.Print(2, _T("Viewer close (session %p, automatic %d, retries %llu, running %d, reconnect %d)\n"),
+						_this, lParam != 0, (unsigned long long)wParam, _this->m_running, _this->m_autoReconnect);
 					if (wParam==0 && lParam==0){
 						MRU *m_pMRUxy;
 						m_pMRUxy = new MRU(SESSION_MRU_KEY_NAME, 98);
@@ -9652,9 +9678,14 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 				case tbWM_PHOTO:
 					{
 						Snapshot snapshot;
-						snapshot.SaveJpeg(_this->m_membitmap,_this->m_opts->m_document_folder, _this->m_opts->m_prefix,  _this->m_opts->m_imageFormat);
-						_tcscpy_s(_this->m_opts->m_document_folder,snapshot.getFolder());
-						_tcscpy_s(_this->m_opts->m_prefix, snapshot.getPrefix());
+						if (snapshot.SaveJpeg(_this->m_membitmap,_this->m_opts->m_document_folder, _this->m_opts->m_prefix, _this->m_opts->m_imageFormat)) {
+							_tcscpy_s(_this->m_opts->m_document_folder, snapshot.getFolder());
+							_tcscpy_s(_this->m_opts->m_prefix, snapshot.getPrefix());
+							vnclog.Print(2, _T("Snapshot saved: %s\n"), snapshot.getSavedPath());
+						} else if (*snapshot.getError()) {
+							vnclog.Print(0, _T("Snapshot failed: %s\n"), snapshot.getError());
+							MessageBox(hwnd, snapshot.getError(), L"UltraVNC Viewer - Snapshot", MB_OK | MB_ICONERROR);
+						}
 					}
 					return 0;
 
@@ -9935,6 +9966,9 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 			case WM_REQUESTREMOTECLIPBOARD:
 				_this->RequestRemoteClipboard((CARD32)wParam, true);
 				return 0;
+			case WM_RETRYCLIPBOARD:
+				_this->RetryClipboard();
+				return 0;
 
 			case WM_HIGHRESOLUTIONWHEEL:
 				_this->SetWheelSupport(wParam, lParam != 0);
@@ -9957,6 +9991,10 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 				return 0;
 
 			case WM_TIMER:
+				if (wParam == ClipboardRetryTimer) {
+					_this->RetryClipboard();
+					return 0;
+				}
 				if (wParam !=0 && _this->m_running &&  !_this->m_pFileTransfer->m_fFileTransferRunning) {
 					if (wParam == _this->m_emulate3ButtonsTimer)
 					{
@@ -10178,9 +10216,13 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 				{
 				// Remove us from the clipboard viewer chain
 				if (hwnd == _this->m_hwndcn) {
-					BOOL res = ChangeClipboardChain( hwnd, _this->m_hwndNextViewer);
-					_this->m_hwndNextViewer = NULL;
-					vnclog.Print(6, _T("WndProchwnd ChangeClipboardChain hwnd 0x%08x / m_hwndcn 0x%08x, 0x%08x (%li)\n"), hwnd, _this->m_hwndcn, _this->m_hwndNextViewer, res);
+					_this->CancelClipboardRetry();
+					RemoveClipboardFormatListener(hwnd);
+					if (_this->m_hwndNextViewer != (HWND)INVALID_HANDLE_VALUE) {
+						BOOL res = ChangeClipboardChain(hwnd, _this->m_hwndNextViewer);
+						_this->m_hwndNextViewer = NULL;
+						vnclog.Print(6, _T("WndProchwnd ChangeClipboardChain hwnd 0x%08x / m_hwndcn 0x%08x, 0x%08x (%li)\n"), hwnd, _this->m_hwndcn, _this->m_hwndNextViewer, res);
+					}
 				}
 #ifdef _Gii
 				UnregisterTouchWindow(hwnd);
@@ -10264,6 +10306,7 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 				break;
 			}
 
+			case WM_CLIPBOARDUPDATE:
 			case WM_DRAWCLIPBOARD:
 				_this->ProcessLocalClipboardChange();
 				return 0;

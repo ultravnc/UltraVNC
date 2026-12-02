@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
     <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
@@ -12,13 +13,22 @@
     <ConfigurationType>Application</ConfigurationType>
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <VcpkgEnabled>false</VcpkgEnabled>
     <ClipboardDependencies Condition="'$(ClipboardDependencies)'=='' and Exists('$(ProjectDir)..\vcpkg_installed\x64-windows-static\include\zlib.h')">$(ProjectDir)..\vcpkg_installed\x64-windows-static</ClipboardDependencies>
     <ClipboardDependencies Condition="'$(ClipboardDependencies)'==''">$(ProjectDir)..\vcpkg_installed\x64-windows-static\x64-windows-static</ClipboardDependencies>
+    <ClipboardLibraryDir>$(ClipboardDependencies)\lib</ClipboardLibraryDir>
+    <ClipboardLibraryDir Condition="'$(Configuration)'=='Debug'">$(ClipboardDependencies)\debug\lib</ClipboardLibraryDir>
+    <ClipboardZlib Condition="'$(ClipboardZlib)'=='' and Exists('$(ClipboardLibraryDir)\zlibd.lib')">zlibd.lib</ClipboardZlib>
+    <ClipboardZlib Condition="'$(ClipboardZlib)'=='' and Exists('$(ClipboardLibraryDir)\zlib.lib')">zlib.lib</ClipboardZlib>
+    <ClipboardZlib Condition="'$(ClipboardZlib)'=='' and Exists('$(ClipboardLibraryDir)\libzsd.lib')">libzsd.lib</ClipboardZlib>
+    <ClipboardZlib Condition="'$(ClipboardZlib)'=='' and Exists('$(ClipboardLibraryDir)\libzs.lib')">libzs.lib</ClipboardZlib>
+    <ClipboardZlib Condition="'$(ClipboardZlib)'==''">zlib.lib</ClipboardZlib>
     <OutDir>$(ProjectDir)..\build\clipboard-tests\</OutDir>
+    <OutDir Condition="'$(Configuration)'=='Debug'">$(ProjectDir)..\build\clipboard-tests\Debug\</OutDir>
     <IntDir>$(OutDir)obj\</IntDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
@@ -26,13 +36,17 @@
       <AdditionalIncludeDirectories>$(ProjectDir)..;$(ClipboardDependencies)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_VCPKG;UNICODE;_UNICODE;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+      <Optimization Condition="'$(Configuration)'=='Debug'">Disabled</Optimization>
+      <DebugInformationFormat Condition="'$(Configuration)'=='Debug'">ProgramDatabase</DebugInformationFormat>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <WarningLevel>Level4</WarningLevel>
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
     <Link>
-      <AdditionalLibraryDirectories>$(ClipboardDependencies)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>zlib.lib;user32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(ClipboardLibraryDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(ClipboardZlib);user32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <GenerateDebugInformation Condition="'$(Configuration)'=='Debug'">true</GenerateDebugInformation>
       <SubSystem>Console</SubSystem>
     </Link>
   </ItemDefinitionGroup>

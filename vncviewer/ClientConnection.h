@@ -712,6 +712,15 @@ private:
 	//bool m_initialClipboardSeen;		
 	bool m_settingClipboardViewer;
 	void WatchClipboard();
+	static constexpr UINT_PTR ClipboardRetryTimer = 1016;
+	bool m_clipboardLocalRetry = false;
+	CARD32 m_clipboardRetryFlags = 0;
+	unsigned int m_clipboardRetryAttempts = 0;
+	DWORD m_clipboardRetrySequence = 0;
+	std::vector<BYTE> m_clipboardRetryData;
+	void ScheduleClipboardRetry();
+	void RetryClipboard();
+	void CancelClipboardRetry();
 
 
 	// Are we waiting on a timer for emulating three buttons?

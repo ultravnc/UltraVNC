@@ -142,7 +142,7 @@ struct ClipboardData {
 	DWORD ExtendedCRC() const;
 	bool Decode(ExtendedClipboardDataMessage& message);
 
-	bool Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extendedClipboardDataMessage);
+	bool Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extendedClipboardDataMessage, const DWORD* expectedSequence = NULL);
 };
 
 struct Clipboard {

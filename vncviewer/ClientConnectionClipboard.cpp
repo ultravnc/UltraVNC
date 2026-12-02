@@ -14,6 +14,7 @@
 #include "vncviewer.h"
 #include "ClientConnection.h"
 #include "Exception.h"
+#include <new>
 extern char sz_C1[64];
 extern char sz_C2[64];
 extern char sz_C3[64];
@@ -47,7 +48,8 @@ void ClientConnection::ProcessLocalClipboardChange()
 	}
 	else if (m_pFileTransfer && (m_pFileTransfer->m_fFileTransferRunning ||m_pFileTransfer->m_fFileUploadRunning || m_pFileTransfer->m_fFileDownloadRunning))
 	{
-		vnclog.Print(2, _T("Ignore Clipboard while File Transfer is buzy!\n"));
+		vnclog.Print(2, _T("Defer clipboard while file transfer is busy\n"));
+		UpdateRemoteClipboard();
 		//m_initialClipboardSeen = true;
 	}
 	else if (hOwner == m_hwndcn) {
@@ -56,6 +58,14 @@ void ClientConnection::ProcessLocalClipboardChange()
 		vnclog.Print(2, _T("Don't send initial clipboard!\n"));
 		m_initialClipboardSeen = true;*/
 	} else if (!m_opts->m_DisableClipboard && !m_opts->m_ViewOnly) {
+		{
+			omni_mutex_lock l(m_clipMutex);
+			KillTimer(m_hwndcn, ClipboardRetryTimer);
+			m_clipboardRetryData.clear();
+			m_clipboardRetryAttempts = 0;
+			m_clipboardLocalRetry = false;
+			m_clipboardRetryFlags = 0;
+		}
 		UpdateRemoteClipboard();
 	}
 	// Pass the message to the next window in clipboard viewer chain
@@ -75,14 +85,28 @@ void ClientConnection::UpdateRemoteClipboard(CARD32 overrideFlags)
 {			
 	// The clipboard should not be modified by more than one thread at once
 	omni_mutex_lock l(m_clipMutex);
+	auto retry = [this, overrideFlags](bool failed = true) {
+		if (!m_clipboardLocalRetry)
+			m_clipboardRetryAttempts = 0;
+		m_clipboardLocalRetry = true;
+		m_clipboardRetryFlags = overrideFlags;
+		if (failed)
+			ScheduleClipboardRetry();
+		else if (!SetTimer(m_hwndcn, ClipboardRetryTimer, 250, NULL))
+			m_clipboardLocalRetry = false;
+	};
 	
+	if (m_opts->m_DisableClipboard || m_opts->m_ViewOnly || !m_running)
+		return;
+	if (m_pFileTransfer && (m_pFileTransfer->m_fFileTransferRunning || m_pFileTransfer->m_fFileUploadRunning || m_pFileTransfer->m_fFileDownloadRunning)) {
+		retry(false);
+		return;
+	}
 	if (m_clipboard.settings.m_bSupportsEx) {
-		if (m_opts->m_DisableClipboard || m_opts->m_ViewOnly || !m_running ||
-			(m_pFileTransfer && (m_pFileTransfer->m_fFileTransferRunning || m_pFileTransfer->m_fFileUploadRunning || m_pFileTransfer->m_fFileDownloadRunning)))
-			return;
 		ClipboardData newClipboard;
 
 		if (newClipboard.Load(NULL, true)) {
+			m_clipboardLocalRetry = false;
 			if (m_clipboard.m_hasExtendedCRC && newClipboard.ExtendedCRC() == m_clipboard.m_extendedCRC && overrideFlags == 0) {
 				vnclog.Print(6, _T("Ignoring extended SendClientCutText due to identical data\n"));
 				return;
@@ -130,6 +154,7 @@ void ClientConnection::UpdateRemoteClipboard(CARD32 overrideFlags)
 
 		} else {
 			vnclog.Print(6, _T("Failed to load local clipboard!\n"));
+			retry();
 		}
 	} else {		
 		vnclog.Print(6, _T("Checking clipboard...\n"));
@@ -137,16 +162,22 @@ void ClientConnection::UpdateRemoteClipboard(CARD32 overrideFlags)
 		if (holder.m_bIsOpen) {
 			vnclog.Print(6, _T("Opened...\n"));
 			HGLOBAL hglb = GetClipboardData(CF_TEXT); 
-			if (hglb == NULL) {				
+			if (hglb == NULL) {
+				m_clipboardLocalRetry = false;
 				vnclog.Print(6, _T("No CF_TEXT!\n"));
 			} else {
 				vnclog.Print(6, _T("Got CF_TEXT!\n"));
-				LPSTR lpstr = (LPSTR) GlobalLock(hglb);  
+				LPSTR lpstr = (LPSTR) GlobalLock(hglb);
+				if (!lpstr) {
+					retry();
+					return;
+				}
 				
 				char *contents = new char[strlen(lpstr) + 1];
 				char *unixcontents = new char[strlen(lpstr) + 1];
 				strcpy_s(contents, strlen(lpstr) + 1, lpstr);
-				GlobalUnlock(hglb);  		
+				GlobalUnlock(hglb);
+				m_clipboardLocalRetry = false;
 				
 				// Translate to Unix-format lines before sending
 				int j = 0;
@@ -165,7 +196,9 @@ void ClientConnection::UpdateRemoteClipboard(CARD32 overrideFlags)
 				delete [] contents; 
 				delete [] unixcontents;
 			}
-		} 
+		} else {
+			retry();
+		}
 	}
 }
 
@@ -294,6 +327,86 @@ void ClientConnection::UpdateLocalClipboard(char *buf, int len)
 		
         delete [] wincontents;
     }
+}
+
+void ClientConnection::ScheduleClipboardRetry()
+{
+	if (m_clipboardRetryAttempts++ < 20 && SetTimer(m_hwndcn, ClipboardRetryTimer, 100, NULL))
+		return;
+	vnclog.Print(2, _T("Clipboard retry stopped after %u attempts\n"), m_clipboardRetryAttempts);
+	m_clipboardLocalRetry = false;
+	m_clipboardRetryData.clear();
+	m_clipboard.m_requestedRemoteFormats = 0;
+}
+
+void ClientConnection::CancelClipboardRetry()
+{
+	omni_mutex_lock l(m_clipMutex);
+	KillTimer(m_hwndcn, ClipboardRetryTimer);
+	m_clipboardLocalRetry = false;
+	m_clipboardRetryData.clear();
+	m_clipboardRetryFlags = 0;
+	m_clipboardRetryAttempts = 0;
+}
+
+void ClientConnection::RetryClipboard()
+{
+	KillTimer(m_hwndcn, ClipboardRetryTimer);
+	CARD32 flags = 0;
+	bool send = false;
+	{
+		omni_mutex_lock l(m_clipMutex);
+		if (!m_running || m_opts->m_DisableClipboard || m_opts->m_ViewOnly) {
+			m_clipboardLocalRetry = false;
+			m_clipboardRetryData.clear();
+			return;
+		}
+		if (m_pFileTransfer && (m_pFileTransfer->m_fFileTransferRunning || m_pFileTransfer->m_fFileUploadRunning || m_pFileTransfer->m_fFileDownloadRunning)) {
+			if ((m_clipboardLocalRetry || !m_clipboardRetryData.empty()) && !SetTimer(m_hwndcn, ClipboardRetryTimer, 250, NULL)) {
+				m_clipboardLocalRetry = false;
+				m_clipboardRetryData.clear();
+			}
+			return;
+		}
+		if (!m_clipboardRetryData.empty()) {
+			if (GetClipboardSequenceNumber() != m_clipboardRetrySequence) {
+				m_clipboardRetryData.clear();
+				m_clipboard.m_requestedRemoteFormats = 0;
+			} else {
+				try {
+					ExtendedClipboardDataMessage message;
+					message.EnsureBufferLength((int)m_clipboardRetryData.size(), false);
+					memcpy(message.GetBuffer(), m_clipboardRetryData.data(), m_clipboardRetryData.size());
+					ClipboardData data;
+					if (message.SetReceivedLength((int)m_clipboardRetryData.size()) && data.Restore(m_hwndcn, message, &m_clipboardRetrySequence)) {
+						m_clipboard.AcceptRemoteData(data);
+						m_clipboardRetryData.clear();
+					} else {
+						ScheduleClipboardRetry();
+					}
+				} catch (const std::bad_alloc&) {
+					std::vector<BYTE>().swap(m_clipboardRetryData);
+					m_clipboardLocalRetry = false;
+					m_clipboard.m_requestedRemoteFormats = 0;
+					vnclog.Print(0, _T("Clipboard retry abandoned: out of memory\n"));
+				}
+			}
+		}
+		if (m_clipboardLocalRetry && m_clipboardRetryData.empty()) {
+			flags = m_clipboardRetryFlags;
+			send = flags != 0 || GetClipboardOwner() != m_hwndcn;
+			if (!send)
+				m_clipboardLocalRetry = false;
+		}
+	}
+	if (send) {
+		try {
+			UpdateRemoteClipboard(flags);
+		} catch (Exception &e) {
+			vnclog.Print(0, _T("Clipboard retry send failed: %s\n"), e.GetInfo());
+			PostMessage(m_hwndMain, WM_CLOSE, reconnectcounter, 1);
+		}
+	}
 }
 
 void ClientConnection::SaveClipboardPreferences()

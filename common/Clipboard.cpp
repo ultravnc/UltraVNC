@@ -623,7 +623,7 @@ bool ClipboardData::Decode(ExtendedClipboardDataMessage& message)
 	return offset == decoded.size();
 }
 
-bool ClipboardData::Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extendedClipboardDataMessage)
+bool ClipboardData::Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extendedClipboardDataMessage, const DWORD* expectedSequence)
 {
 	if (extendedClipboardDataMessage.GetRemainingLength() <= 0) {
 		// no data beyond the flags
@@ -663,7 +663,7 @@ bool ClipboardData::Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extend
 	// we can ignore everything else
 	if (success) {
 		ClipboardHolder holder(hwndOwner);
-		success = holder.m_bIsOpen && ::EmptyClipboard();
+		success = holder.m_bIsOpen && (!expectedSequence || GetClipboardSequenceNumber() == *expectedSequence) && ::EmptyClipboard();
 		for (int i = 0; i < 4 && success; ++i) {
 			if (handles[i]) {
 				success = ::SetClipboardData(formats[i], handles[i]) != NULL;

@@ -79,52 +79,116 @@ std::string datetime()
     return std::string(s);
 }
 
-void Snapshot::SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR imageFormat[56])
+static std::basic_string<TCHAR> SanitizeFileName(std::basic_string<TCHAR> name)
 {
-	_tcscpy_s(m_folder,  folder);
-	_tcscpy_s(m_prefix,  prefix);
-	if (_tcslen(m_folder) == 0 || _tcslen(m_prefix) == 0)
-		DoDialogSnapshot(m_folder, m_prefix);
-
-	TCHAR filename[MAX_PATH];
-	TCHAR expanded_filename[MAX_PATH];
-	if (GetFileAttributesW(m_folder) == INVALID_FILE_ATTRIBUTES)
-		CreateDirectoryW(m_folder, NULL);
-
-	_tcscpy_s(filename, m_folder);
-	_tcscat_s(filename, _T("\\"));
-	_tcscat_s(filename, m_prefix); 
-
-	 time_t rawtime;
-    struct tm * timeinfo;
-    TCHAR buffer[80];
-    time (&rawtime);
-    timeinfo = localtime(&rawtime);
-    _tcsftime(buffer,80,_T("%Y%m%d_%H%M%S"),timeinfo);
-	_tcscat_s(filename, _T("_"));
-	_tcscat_s(filename, buffer);
-	_tcscat_s(filename, imageFormat);
-	ExpandEnvironmentStrings(filename, expanded_filename, MAX_PATH);
-	using namespace Gdiplus;
-	GdiplusStartupInput gdiplusStartupInput;
-	ULONG_PTR gdiplusToken;
-	GdiplusStartup(&gdiplusToken, &gdiplusStartupInput, NULL);
-	
-	{		
-		Gdiplus::Bitmap bitmap(membit, NULL);
-		CLSID clsid;
-		if (_tcscmp(imageFormat, _T(".jpeg")) == 0)
-			GetEncoderClsid(L"image/jpeg", &clsid);
-		else if (_tcscmp(imageFormat, _T(".png")) == 0)
-			GetEncoderClsid(L"image/png", &clsid);
-		else if (_tcscmp(imageFormat, _T(".gif")) == 0)
-			GetEncoderClsid(L"image/gif", &clsid);
-		else if (_tcscmp(imageFormat, _T(".bmp")) == 0)
-			GetEncoderClsid(L"image/bmp", &clsid);
-
-		bitmap.Save(expanded_filename, &clsid, NULL);
+	for (auto& c : name) {
+		if (c < 32 || _tcschr(_T("\\/:*?\"<>|"), c) != NULL)
+			c = _T('_');
 	}
-	GdiplusShutdown(gdiplusToken);
+	size_t start = name.find_first_not_of(_T(" "));
+	size_t end = name.find_last_not_of(_T(" ."));
+	return (start == std::basic_string<TCHAR>::npos) ? _T("") : name.substr(start, end - start + 1);
+}
+
+bool Snapshot::SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR imageFormat[56])
+{
+	m_error.clear();
+	m_savedPath.clear();
+	_tcscpy_s(m_folder, folder);
+	_tcscpy_s(m_prefix, prefix);
+	if ((!*m_folder || !*m_prefix) && DoDialogSnapshot(folder, prefix) != TRUE)
+		return false;
+	auto fail = [this](const wchar_t* reason, unsigned long code) {
+		m_error = std::wstring(reason) + L" (" + std::to_wstring(code) + L")\n" + m_savedPath;
+		return false;
+	};
+	if (!membit || !*m_folder || !*m_prefix)
+		return fail(L"Invalid snapshot bitmap, folder or prefix", ERROR_INVALID_PARAMETER);
+	const wchar_t* mime = nullptr;
+	if (_tcsicmp(imageFormat, L".jpeg") == 0 || _tcsicmp(imageFormat, L".jpg") == 0)
+		mime = L"image/jpeg";
+	else if (_tcsicmp(imageFormat, L".png") == 0)
+		mime = L"image/png";
+	else if (_tcsicmp(imageFormat, L".gif") == 0)
+		mime = L"image/gif";
+	else if (_tcsicmp(imageFormat, L".bmp") == 0)
+		mime = L"image/bmp";
+	if (!mime)
+		return fail(L"Unsupported snapshot image format", ERROR_INVALID_PARAMETER);
+
+	TCHAR expandedFolder[MAX_PATH];
+	DWORD length = ExpandEnvironmentStrings(m_folder, expandedFolder, _countof(expandedFolder));
+	m_savedPath = m_folder;
+	if (!length || length > _countof(expandedFolder))
+		return fail(L"Cannot expand snapshot folder", length ? ERROR_FILENAME_EXCED_RANGE : GetLastError());
+	TCHAR absoluteFolder[MAX_PATH];
+	length = GetFullPathName(expandedFolder, _countof(absoluteFolder), absoluteFolder, NULL);
+	if (!length || length >= _countof(absoluteFolder))
+		return fail(L"Invalid snapshot folder", length ? ERROR_FILENAME_EXCED_RANGE : GetLastError());
+	m_savedPath = absoluteFolder;
+	int result = SHCreateDirectoryEx(NULL, absoluteFolder, NULL);
+	if (result != ERROR_SUCCESS && result != ERROR_ALREADY_EXISTS && result != ERROR_FILE_EXISTS)
+		return fail(L"Cannot create snapshot folder", result);
+	DWORD attributes = GetFileAttributes(absoluteFolder);
+	if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+		return fail(L"Snapshot folder is not a directory", ERROR_DIRECTORY);
+
+	TCHAR expandedPrefix[MAX_PATH];
+	length = ExpandEnvironmentStrings(m_prefix, expandedPrefix, _countof(expandedPrefix));
+	if (!length || length > _countof(expandedPrefix))
+		return fail(L"Cannot expand snapshot prefix", length ? ERROR_FILENAME_EXCED_RANGE : GetLastError());
+	if (!*expandedPrefix || SanitizeFileName(expandedPrefix) != expandedPrefix)
+		return fail(L"Invalid snapshot prefix", ERROR_INVALID_NAME);
+	SYSTEMTIME now;
+	GetLocalTime(&now);
+	TCHAR stamp[40];
+	_stprintf_s(stamp, L"_%04u%02u%02u_%02u%02u%02u", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+	std::wstring base = std::wstring(absoluteFolder) + L"\\" + expandedPrefix + stamp;
+	using namespace Gdiplus;
+	GdiplusStartupInput input;
+	ULONG_PTR token;
+	Status status = GdiplusStartup(&token, &input, NULL);
+	if (status != Ok)
+		return fail(L"Cannot initialize snapshot encoder (GDI+ status)", status);
+	bool saved = false;
+	{
+		Bitmap bitmap(membit, NULL);
+		CLSID clsid = {};
+		status = bitmap.GetLastStatus();
+		if (status != Ok)
+			fail(L"Cannot read snapshot bitmap (GDI+ status)", status);
+		else if (GetEncoderClsid(mime, &clsid) < 0)
+			fail(L"Cannot find snapshot encoder", ERROR_NOT_SUPPORTED);
+		else {
+			for (unsigned int attempt = 0; attempt < 10000; ++attempt) {
+				m_savedPath = base + (attempt ? L"_" + std::to_wstring(attempt) : L"") + imageFormat;
+				if (m_savedPath.size() >= MAX_PATH) {
+					fail(L"Snapshot path is too long", ERROR_FILENAME_EXCED_RANGE);
+					break;
+				}
+				HANDLE file = CreateFile(m_savedPath.c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+				if (file == INVALID_HANDLE_VALUE) {
+					DWORD error = GetLastError();
+					if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
+						continue;
+					fail(L"Cannot create snapshot file", error);
+					break;
+				}
+				CloseHandle(file);
+				status = bitmap.Save(m_savedPath.c_str(), &clsid, NULL);
+				saved = status == Ok;
+				if (!saved) {
+					DeleteFile(m_savedPath.c_str());
+					fail(L"Cannot save snapshot (GDI+ status)", status);
+				}
+				break;
+			}
+		}
+	}
+	GdiplusShutdown(token);
+	if (!saved && m_error.empty())
+		fail(L"Too many snapshots with the same timestamp", ERROR_FILE_EXISTS);
+	return saved;
 }
 
 int Snapshot::GetEncoderClsid(const WCHAR* format, CLSID* pClsid)
@@ -133,13 +197,17 @@ int Snapshot::GetEncoderClsid(const WCHAR* format, CLSID* pClsid)
 	UINT  num = 0;          // number of image encoders
 	UINT  size = 0;         // size of the image encoder array in bytes
 	ImageCodecInfo* pImageCodecInfo = NULL;
-	GetImageEncodersSize(&num, &size);
+	if (GetImageEncodersSize(&num, &size) != Ok)
+		return -1;
 	if(size == 0)
 		return -1;  // Failure
 	pImageCodecInfo = (ImageCodecInfo*)(malloc(size));
 	if(pImageCodecInfo == NULL)
 		return -1;  // Failure
-	GetImageEncoders(num, size, pImageCodecInfo);
+	if (GetImageEncoders(num, size, pImageCodecInfo) != Ok) {
+		free(pImageCodecInfo);
+		return -1;
+	}
 	for(UINT j = 0; j < num; ++j)
 	{
 		if( wcscmp(pImageCodecInfo[j].MimeType, format) == 0 )
@@ -150,7 +218,7 @@ int Snapshot::GetEncoderClsid(const WCHAR* format, CLSID* pClsid)
 		}    
 	}
 	free(pImageCodecInfo);
-	return 0;
+	return -1;
 }
 
 Snapshot::Snapshot()
@@ -196,7 +264,7 @@ BOOL CALLBACK Snapshot::DlgProc(  HWND hwnd,  UINT uMsg,
 				UINT res= GetDlgItemText( hwnd,  IDC_FOLDER,
 					_this->m_folder, 256);
 				res= GetDlgItemText( hwnd,  IDC_PREFIX,
-					_this->m_prefix, 256);
+					_this->m_prefix, _countof(_this->m_prefix));
 				EndDialog(hwnd, TRUE);
 				return TRUE;
 			}

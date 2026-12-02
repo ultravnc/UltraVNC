@@ -11,6 +11,7 @@
 
 #pragma once
 #include "VNCOptions.h"
+#include <string>
 
 class Snapshot 
 {
@@ -19,7 +20,8 @@ private:
 	
 	static BOOL CALLBACK DlgProc(  HWND hwndDlg,  UINT uMsg, WPARAM wParam, LPARAM lParam );
 	TCHAR m_folder[MAX_PATH];
-	TCHAR m_prefix[56];	
+	TCHAR m_prefix[56];
+	std::wstring m_error, m_savedPath;
 	int GetEncoderClsid(const WCHAR* format, CLSID* pClsid);	
 public:
 	Snapshot();
@@ -27,5 +29,7 @@ public:
 	int DoDialogSnapshot(TCHAR folder[MAX_PATH], TCHAR prefix[56]);
 	TCHAR *getFolder(){return m_folder;}
 	TCHAR *getPrefix(){return m_prefix;}
-	void SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR format[56]);
+	const TCHAR *getError() const { return m_error.c_str(); }
+	const TCHAR *getSavedPath() const { return m_savedPath.c_str(); }
+	bool SaveJpeg(HBITMAP membit,TCHAR folder[MAX_PATH], TCHAR prefix[56], TCHAR format[56]);
 };
