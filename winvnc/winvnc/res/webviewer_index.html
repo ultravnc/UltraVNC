@@ -119,6 +119,22 @@
         }
         #file-dialog { position: fixed; inset: 0; margin: auto; }
         #file-dialog.is-positioned { right: auto; bottom: auto; margin: 0; }
+        #remote-pointer {
+            position: fixed; pointer-events: none; z-index: 8;
+            image-rendering: pixelated;
+        }
+        #session-dialog {
+            color-scheme: dark; box-sizing: border-box; width: min(28rem, calc(100% - 24px));
+            padding: 1rem; border: 1px solid #4b6386; border-radius: 10px;
+            background: #15233a; color: #f1f6ff;
+        }
+        #session-dialog::backdrop { background: #071224b8; }
+        #session-title { margin: 0 0 .8rem; }
+        #session-dialog fieldset { border: 1px solid #637c9f; border-radius: 6px; }
+        #session-dialog label { display: block; padding-block: .2rem; }
+        #session-steps { line-height: 1.5; }
+        .session-actions { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
+        .session-actions button { min-height: 2.25rem; padding: .3rem .55rem; }
         #file-dialog::backdrop { background: #071224b8; }
         #file-dialog form { margin: 0; display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
         .file-heading, .file-footer {
@@ -196,6 +212,7 @@
 </head>
 <body>
     <div id="toolbar">
+        <button class="tb-btn" id="btn-session" title="Sign out of or restart remote Windows" disabled>Session</button>
         <button class="tb-btn" id="btn-cad" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
         <div class="tb-sep"></div>
         <button class="tb-btn" id="btn-keys" title="Open the extra keys panel">Keys</button>
@@ -249,6 +266,24 @@
             <button id="password-ok">Connect</button>
         </div>
     </div>
+
+    <canvas id="remote-pointer" hidden aria-hidden="true"></canvas>
+
+    <dialog id="session-dialog" aria-labelledby="session-title">
+        <form method="dialog">
+            <h3 id="session-title">Remote Windows session</h3>
+            <fieldset>
+                <legend>Choose an action</legend>
+                <label><input type="radio" name="session-action" value="signout" checked> Sign out the remote user</label>
+                <label><input type="radio" name="session-action" value="restart"> Restart the remote computer</label>
+            </fieldset>
+            <p id="session-steps" aria-live="polite"></p>
+            <div class="session-actions">
+                <button value="cancel">Cancel</button>
+                <button id="session-open" type="button">Open Windows Security screen</button>
+            </div>
+        </form>
+    </dialog>
 
     <dialog id="file-dialog" aria-labelledby="file-title">
         <form id="file-form">
@@ -317,6 +352,15 @@
         import RFB from './core/rfb.js';
 
         const traditionalChinese = {
+            "Sign out of or restart remote Windows": "遠端 Windows 登出或重新啟動",
+            "Session": "工作階段",
+            "Remote Windows session": "遠端工作階段",
+            "Choose an action": "選擇動作",
+            "Sign out the remote user": "登出遠端使用者",
+            "Restart the remote computer": "重新啟動遠端電腦",
+            "Open Windows Security screen": "開啟 Windows 安全性畫面",
+            "Save your work on the remote computer. On the Windows Security screen, select the power icon and then Restart.": "先儲存遠端電腦上的工作。開啟 Windows 安全性畫面後，按右下角的電源圖示，再選「重新啟動」。",
+            "Save the remote user's work. On the Windows Security screen, select Sign out.": "先儲存遠端使用者的工作。開啟 Windows 安全性畫面後，選「登出」。",
             "UltraVNC WebViewer": "UltraVNC 網頁檢視器",
             "Send Ctrl+Alt+Del": "傳送 Ctrl+Alt+Del",
             "Open the extra keys panel": "開啟特殊按鍵面板",
@@ -1093,6 +1137,15 @@
             rfb = new Client(screen, url,
                 password ? { credentials: { password } } : {});
             rfb.viewOnly = viewOnlyActive;
+            rfb.remotePointerPosition = builtinHttps;
+            if (builtinHttps) {
+                rfb.showDotCursor = true;
+                rfb.addEventListener('remotepointer', (event) => {
+                    remotePointerPosition = event.detail;
+                    showRemotePointer();
+                });
+                rfb.addEventListener('remotepointershape', showRemotePointer);
+            }
             rfb.addEventListener('connect',              onConnect);
             rfb.addEventListener('disconnect',           onDisconnect);
             rfb.addEventListener('credentialsrequired',  onCredentials);
@@ -1213,7 +1266,75 @@
             rfb._sock.flush();
         }
 
+        const remotePointer = document.getElementById('remote-pointer');
+        const remotePointerContext = remotePointer.getContext('2d');
+        let remotePointerPosition = null;
+
+        function showRemotePointer() {
+            const canvas = rfb?._canvas;
+            if (!canvas || !remotePointerPosition || !rfb._fbWidth || !rfb._fbHeight) {
+                remotePointer.hidden = true;
+                return;
+            }
+            const { x, y } = remotePointerPosition;
+            const image = rfb._shouldShowDotCursor() ? RFB.cursors.dot : rfb._cursorImage;
+            if (x >= rfb._fbWidth || y >= rfb._fbHeight || !image.w || !image.h) {
+                remotePointer.hidden = true;
+                return;
+            }
+            const bounds = canvas.getBoundingClientRect();
+            const sx = bounds.width / rfb._fbWidth;
+            const sy = bounds.height / rfb._fbHeight;
+            if (!sx || !sy) {
+                remotePointer.hidden = true;
+                return;
+            }
+            remotePointer.width = image.w;
+            remotePointer.height = image.h;
+            remotePointerContext.putImageData(new ImageData(new Uint8ClampedArray(image.rgbaPixels), image.w, image.h), 0, 0);
+            remotePointer.style.left = bounds.left + (x - image.hotx) * sx + 'px';
+            remotePointer.style.top = bounds.top + (y - image.hoty) * sy + 'px';
+            remotePointer.style.width = image.w * sx + 'px';
+            remotePointer.style.height = image.h * sy + 'px';
+            remotePointer.hidden = false;
+        }
+
+        function clearRemotePointer() {
+            remotePointerPosition = null;
+            remotePointer.hidden = true;
+        }
+
+        document.getElementById('screen-wrapper').addEventListener('pointermove', () => {
+            if (rfb && !rfb.viewOnly) clearRemotePointer();
+        });
+        window.addEventListener('resize', showRemotePointer);
+        document.getElementById('screen-wrapper').addEventListener('scroll', showRemotePointer, true);
+
+        const sessionButton = document.getElementById('btn-session');
+        const sessionDialog = document.getElementById('session-dialog');
+        const sessionSteps = document.getElementById('session-steps');
+        const sessionForm = sessionDialog.querySelector('form');
+
+        function updateSessionSteps() {
+            sessionSteps.textContent = sessionForm.elements['session-action'].value === 'restart'
+                ? tr("Save your work on the remote computer. On the Windows Security screen, select the power icon and then Restart.")
+                : tr("Save the remote user's work. On the Windows Security screen, select Sign out.");
+        }
+
+        sessionButton.onclick = () => {
+            if (!rfb || rfb.viewOnly || sessionButton.disabled) return;
+            updateSessionSteps();
+            sessionDialog.showModal();
+        };
+        sessionForm.onchange = updateSessionSteps;
+        document.getElementById('session-open').onclick = () => {
+            if (!rfb || rfb.viewOnly || sessionButton.disabled) return;
+            sessionDialog.close();
+            rfb.sendCtrlAltDel();
+        };
+
         function onConnect() {
+            sessionButton.disabled = viewOnlyActive;
             fileButton.disabled = !builtinHttps || viewOnlyActive;
             setStatus(tr("Connected: ") + (desktopName || host), '#69ff6e');
             setTimeout(() => { sendSetMonitor(0); }, 400);
@@ -1222,6 +1343,9 @@
         }
 
         function onDisconnect(e) {
+            sessionButton.disabled = true;
+            if (sessionDialog.open) sessionDialog.close();
+            clearRemotePointer();
             fileButton.disabled = true;
             remoteDirectory = '';
             remoteEntries = [];
@@ -1292,6 +1416,8 @@
             viewOnlyActive = !viewOnlyActive;
             this.classList.toggle('active', viewOnlyActive);
             if (rfb) rfb.viewOnly = viewOnlyActive;
+            sessionButton.disabled = viewOnlyActive || rfb?._rfbConnectionState !== 'connected';
+            if (sessionButton.disabled && sessionDialog.open) sessionDialog.close();
             fileButton.disabled = !builtinHttps || viewOnlyActive || rfb?._rfbConnectionState !== 'connected';
             if (viewOnlyActive && transfer) {
                 finishTransfer(tr("Transfer canceled because the connection changed to view-only."));
