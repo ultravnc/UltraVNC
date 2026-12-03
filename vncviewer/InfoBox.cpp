@@ -54,12 +54,12 @@ static LRESULT CALLBACK MessageDlgProc2(HWND hwnd, UINT iMsg,
 			ConvertStaticToHyperlink(hwnd, IDC_GIT);
 			ConvertStaticToHyperlink(hwnd, IDC_WEBDOWNLOAD);
 			char version[50]{};
-			char title[256]{};
-			strcpy_s(title, "UltraVNC Viewer - ");
-			strcat_s(title, GetVersionFromResource(version));
-			wchar_t wtitle[256];
-			MultiByteToWideChar(CP_ACP, 0, title, -1, wtitle, 256);
-			SetDlgItemTextW(hwnd, IDC_UVVERSION2, wtitle);
+			wchar_t product[64] = L"UltraVNC Viewer";
+			if (!LoadStringW(m_hInstResDLL, IDS_VIEWER_PRODUCT_NAME, product, _countof(product)))
+			    wcscpy_s(product, L"UltraVNC Viewer");
+			wchar_t title[256]{};
+			swprintf_s(title, L"%ls -%hs", product, GetVersionFromResource(version));
+			SetDlgItemTextW(hwnd, IDC_UVVERSION2, title);
 			return TRUE;
 		}
 	case WM_CLOSE:

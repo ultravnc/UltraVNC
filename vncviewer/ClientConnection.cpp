@@ -8771,10 +8771,12 @@ LRESULT CALLBACK ClientConnection::GTGBS_StatusProc(HWND hwnd, UINT iMsg, WPARAM
             helper::SafeSetWindowUserData(hwnd, lParam);
 
 			char version[50]{};
-			char title[256]{};
-			strcpy_s(title, "UltraVNC Viewer - ");
-			strcat_s(title, GetVersionFromResource(version));
-			SetDlgItemTextA(hwnd, IDC_UVVERSION, title);
+			wchar_t product[64] = L"UltraVNC Viewer";
+			if (!LoadStringW(m_hInstResDLL, IDS_VIEWER_PRODUCT_NAME, product, _countof(product)))
+			    wcscpy_s(product, L"UltraVNC Viewer");
+			wchar_t title[256]{};
+			swprintf_s(title, L"%ls -%hs", product, GetVersionFromResource(version));
+			SetDlgItemTextW(hwnd, IDC_UVVERSION, title);
 
 			SetDlgItemInt(hwnd,IDC_RECEIVED,(UINT)_this->m_BytesRead,false);
 			SetDlgItemInt(hwnd,IDC_SEND,(UINT)_this->m_BytesSend,false);
