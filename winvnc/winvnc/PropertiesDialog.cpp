@@ -38,6 +38,50 @@
 
 
 extern HINSTANCE	hInstResDLL;
+
+namespace {
+template <size_t N>
+void LoadSettingsText(UINT id, const wchar_t* fallback, wchar_t (&text)[N])
+{
+    if (!LoadStringW(hInstResDLL, id, text, static_cast<int>(N)))
+        wcscpy_s(text, fallback);
+}
+
+void InsertSettingsTab(HWND tab, int index, UINT id, const wchar_t* fallback)
+{
+    wchar_t text[64];
+    LoadSettingsText(id, fallback, text);
+    TCITEMW item = {};
+    item.mask = TCIF_TEXT;
+    item.pszText = text;
+    SendMessageW(tab, TCM_INSERTITEMW, index, reinterpret_cast<LPARAM>(&item));
+}
+
+void SetSettingsControlText(HWND dialog, int control, UINT id, const wchar_t* fallback)
+{
+    wchar_t text[128];
+    LoadSettingsText(id, fallback, text);
+    SetDlgItemTextW(dialog, control, text);
+}
+
+void ShowSettingsMessage(HWND dialog, UINT textId, const wchar_t* textFallback,
+                         UINT captionId, const wchar_t* captionFallback, UINT style)
+{
+    wchar_t text[256], caption[64];
+    LoadSettingsText(textId, textFallback, text);
+    LoadSettingsText(captionId, captionFallback, caption);
+    MessageBoxW(dialog, text, caption, style);
+}
+
+void SetPasswordButtonText(HWND dialog, int id, bool passwordSet)
+{
+    wchar_t text[32];
+    LoadSettingsText(passwordSet ? IDS_SETTINGS_CHANGE : IDS_SETTINGS_SET,
+                     passwordSet ? L"CHANGE" : L"SET", text);
+    SetDlgItemTextW(dialog, id, text);
+}
+}
+
 HWND PropertiesDialog::hEditLog = NULL;
 char PropertiesDialog::buffer[65536] = "";
 
@@ -158,8 +202,8 @@ static void SelectCertificateToEdit(HWND hwnd, int editId)
 		CertCloseStore(hCU, 0);
 
 	if (data.entries.empty()) {
-		MessageBoxA(hwnd, "No usable certificates with private keys were found in the Local Machine or Current User Personal stores.",
-			"Select certificate", MB_OK | MB_ICONINFORMATION);
+		ShowSettingsMessage(hwnd, IDS_SETTINGS_NO_CERT, L"No usable certificates with private keys were found in the Local Machine or Current User Personal stores.",
+			IDS_SETTINGS_SELECT_CERT, L"Select certificate", MB_OK | MB_ICONINFORMATION);
 		return;
 	}
 
@@ -235,8 +279,8 @@ static void GenerateSelfSignedToEdit(HWND hwnd, int editId)
 		EnableWindow(GetDlgItem(GetParent(hwnd), IDC_APPLY), true);
 	}
 	else
-		MessageBoxA(hwnd, "Failed to create self-signed certificate (admin rights may be required).",
-			"UltraVNC Server", MB_OK | MB_ICONERROR);
+		ShowSettingsMessage(hwnd, IDS_SETTINGS_CERT_FAILED, L"Failed to create self-signed certificate (admin rights may be required).",
+			IDS_SETTINGS_SERVER, L"UltraVNC Server", MB_OK | MB_ICONERROR);
 }
 
 // Helpers for loading the validator DLL safely from the admin UI.
@@ -253,18 +297,21 @@ static HMODULE SafeLoadValidatorDllA(HWND hwnd, const char* dllPath, bool showEr
 	if (!dllPath || !dllPath[0])
 	{
 		if (showErrors)
-			MessageBoxA(hwnd, "No TokenValidator DLL path is configured.", "Token Manager", MB_OK | MB_ICONWARNING);
+			ShowSettingsMessage(hwnd, IDS_SETTINGS_NO_TOKEN_PATH, L"No TokenValidator DLL path is configured.",
+			IDS_SETTINGS_TOKEN_MANAGER, L"Token Manager", MB_OK | MB_ICONWARNING);
 		return NULL;
 	}
 	if (!IsAbsolutePathA(dllPath))
 	{
 		if (showErrors)
-			MessageBoxA(hwnd, "TokenValidator DLL path must be absolute.", "Token Manager", MB_OK | MB_ICONWARNING);
+			ShowSettingsMessage(hwnd, IDS_SETTINGS_TOKEN_ABSOLUTE, L"TokenValidator DLL path must be absolute.",
+			IDS_SETTINGS_TOKEN_MANAGER, L"Token Manager", MB_OK | MB_ICONWARNING);
 		return NULL;
 	}
 	HMODULE hMod = LoadLibraryExA(dllPath, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (!hMod && showErrors)
-		MessageBoxA(hwnd, "Failed to load the configured TokenValidator DLL.", "Token Manager", MB_OK | MB_ICONERROR);
+		ShowSettingsMessage(hwnd, IDS_SETTINGS_TOKEN_LOAD_FAILED, L"Failed to load the configured TokenValidator DLL.",
+			IDS_SETTINGS_TOKEN_MANAGER, L"Token Manager", MB_OK | MB_ICONERROR);
 	return hMod;
 }
 
@@ -550,11 +597,11 @@ bool PropertiesDialog::InitDialog(HWND hwnd)
 	SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
 	SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
 
-	const long lTitleBufSize = 256;
-	char szTitle[lTitleBufSize];
-
-	_snprintf_s(szTitle, lTitleBufSize - 1, "UltraVNC Server - Settings - Config file: %s", configFile);
-	SetWindowText(hwnd, szTitle);
+	wchar_t caption[64], configLabel[32], title[384];
+	LoadSettingsText(IDS_SETTINGS_TITLE, L"UltraVNC Server - Settings", caption);
+	LoadSettingsText(IDS_SETTINGS_CONFIG, L"Config file", configLabel);
+	swprintf_s(title, L"%ls - %ls: %hs", caption, configLabel, configFile);
+	SetWindowTextW(hwnd, title);
 
 	showAdminPanel = false;
 	vnclog.Print(LL_INTWARN, VNCLOG("showAdminPanel = false\n"));
@@ -580,40 +627,26 @@ bool PropertiesDialog::InitDialog(HWND hwnd)
 	
 
 	hTabControl = GetDlgItem(hwnd, IDC_PROPERTIESTAB);
-	TCITEM item;
-	item.mask = TCIF_TEXT;
-	item.pszText = "Security";
-	TabCtrl_InsertItem(hTabControl, 0, &item);
-	item.pszText = "SSL/TLS";
-	TabCtrl_InsertItem(hTabControl, 1, &item);
-	item.pszText = "Connection";
-	TabCtrl_InsertItem(hTabControl, 2, &item);
-	item.pszText = "Input/FT";
-	TabCtrl_InsertItem(hTabControl, 3, &item);
-	item.pszText = "Misc";
-	TabCtrl_InsertItem(hTabControl, 4, &item);
-	item.pszText = "Notifications";
-	TabCtrl_InsertItem(hTabControl, 5, &item);
-	item.pszText = "Network";
-	TabCtrl_InsertItem(hTabControl, 6, &item);
-	item.pszText = "Rules";
-	TabCtrl_InsertItem(hTabControl, 7, &item);
-	item.pszText = "Capture";
-	TabCtrl_InsertItem(hTabControl, 8, &item);	
-	item.pszText = "Log";
-	TabCtrl_InsertItem(hTabControl, 9, &item);
+	InsertSettingsTab(hTabControl, 0, IDS_SETTINGS_SECURITY, L"Security");
+	InsertSettingsTab(hTabControl, 1, IDS_SETTINGS_TLS, L"SSL/TLS");
+	InsertSettingsTab(hTabControl, 2, IDS_SETTINGS_CONNECTION, L"Connection");
+	InsertSettingsTab(hTabControl, 3, IDS_SETTINGS_INPUT, L"Input/FT");
+	InsertSettingsTab(hTabControl, 4, IDS_SETTINGS_MISC, L"Misc");
+	InsertSettingsTab(hTabControl, 5, IDS_SETTINGS_NOTIFICATIONS, L"Notifications");
+	InsertSettingsTab(hTabControl, 6, IDS_SETTINGS_NETWORK, L"Network");
+	InsertSettingsTab(hTabControl, 7, IDS_SETTINGS_RULES, L"Rules");
+	InsertSettingsTab(hTabControl, 8, IDS_SETTINGS_CAPTURE, L"Capture");
+	InsertSettingsTab(hTabControl, 9, IDS_SETTINGS_LOG, L"Log");
 
 
 	if (showAdminPanel)
 	{
 		vnclog.Print(LL_INTWARN, VNCLOG("showAdminPanel\n"));
-		item.pszText = "Administration";
-		TabCtrl_InsertItem(hTabControl, 10, &item);
+		InsertSettingsTab(hTabControl, 10, IDS_SETTINGS_ADMIN, L"Administration");
 	}
 	else if (standalone) 
 	{
-		item.pszText = "Service";
-		TabCtrl_InsertItem(hTabControl, 10, &item);
+		InsertSettingsTab(hTabControl, 10, IDS_SETTINGS_SERVICE, L"Service");
 	}
 
 	hTabAuthentication = CreateDialogParam(hInstResDLL,
@@ -910,10 +943,10 @@ bool PropertiesDialog::DlgInitDialog(HWND hwnd)
 	vnclog.SetMode(settings->getDebugMode());
 	vnclog.SetFile();
 	if (GetDlgItem(hwnd, IDC_CHANGEPASSWORD)) {
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORD), (!settings->isPasswdSet()) ? "SET" : "CHANGE");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORD, settings->isPasswdSet());
 	}
 	if (GetDlgItem(hwnd, IDC_CHANGEPASSWORDVO)) {
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORDVO), (!settings->isPasswdViewOnlySet()) ? "SET" : "CHANGE");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORDVO, settings->isPasswdViewOnlySet());
 	}
 
 	else
@@ -936,7 +969,7 @@ bool PropertiesDialog::DlgInitDialog(HWND hwnd)
 	BOOL bValidDisplay = (d1 == d2 && d1 >= 0 && d1 <= 99);
 
 	if (GetDlgItem(hwnd, IDC_CHANGEPASSWORDADMIN)) {
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORDADMIN), settings->isAdminPasswordSet() ? "CHANGE" : "SET");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORDADMIN, settings->isAdminPasswordSet());
 	}
 
 	if (GetDlgItem(hwnd, IDC_SPECPORT)) {
@@ -985,9 +1018,9 @@ bool PropertiesDialog::DlgInitDialog(HWND hwnd)
 	if (GetDlgItem(hwnd, IDC_BLANK)) {
 		SendMessage(GetDlgItem(hwnd, IDC_BLANK), BM_SETCHECK, settings->getEnableBlankMonitor(), 0);
 		if (!VNC_OSVersion::getInstance()->OS_WIN10_TRANS && VNC_OSVersion::getInstance()->OS_WIN10)
-			SetDlgItemText(hwnd, IDC_BLANK, "Enable Blank Monitor on Viewer Request require Min Win10 build 19041 ");
+			SetSettingsControlText(hwnd, IDC_BLANK, IDS_SETTINGS_BLANK_WIN10, L"Enable Blank Monitor on Viewer Request require Min Win10 build 19041 ");
 		if (VNC_OSVersion::getInstance()->OS_WIN8)
-			SetDlgItemText(hwnd, IDC_BLANK, "Enable Blank Monitor on Viewer Not supported on windows 8 ");
+			SetSettingsControlText(hwnd, IDC_BLANK, IDS_SETTINGS_BLANK_WIN8, L"Enable Blank Monitor on Viewer Not supported on windows 8 ");
 	}
 
 	if (GetDlgItem(hwnd, IDC_BLANK2)) //PGM
@@ -1311,7 +1344,7 @@ bool PropertiesDialog::DlgInitDialog(HWND hwnd)
 		if (GetDlgItem(hwnd, IDC_STATICFPS5))
 			EnableWindow(GetDlgItem(hwnd, IDC_STATICFPS5), settings->getDriver());
 		if (GetDlgItem(hwnd, IDC_DRIVER))
-			SetWindowText(GetDlgItem(hwnd, IDC_DRIVER), "DDEngine (restart on change required)");
+			SetSettingsControlText(hwnd, IDC_DRIVER, IDS_SETTINGS_DDENGINE_RESTART, L"DDEngine (restart on change required)");
 	}
 	else {
 		if (GetDlgItem(hwnd, IDC_STATICFPS60))
@@ -2013,7 +2046,8 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 		if (!hasUi || !showUi || !hasUi())
 		{
 			FreeLibrary(hMod);
-			MessageBoxA(hwnd, "The selected TokenValidator DLL does not provide a management UI.", "Token Manager", MB_OK | MB_ICONINFORMATION);
+			ShowSettingsMessage(hwnd, IDS_SETTINGS_TOKEN_NO_UI, L"The selected TokenValidator DLL does not provide a management UI.",
+			IDS_SETTINGS_TOKEN_MANAGER, L"Token Manager", MB_OK | MB_ICONINFORMATION);
 			return TRUE;
 		}
 
@@ -2215,7 +2249,7 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 		}
 		delete dlgChangePassword;
 		isRunningPw = false;
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORD), (!settings->isPasswdSet()) ? "SET" : "CHANGE");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORD, settings->isPasswdSet());
 		return true;
 	}
 	case IDC_CHANGEPASSWORDVO:
@@ -2241,7 +2275,7 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 			}
 		}
 		delete dlgChangePassword;
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORDVO), (!settings->isPasswdViewOnlySet()) ? "SET" : "CHANGE");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORDVO, settings->isPasswdViewOnlySet());
 		isRunningPwVo = false;
 		return true;
 	}
@@ -2257,7 +2291,7 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 			char password[1024];
 			strcpy_s(password, dlgChangePassword->getPassword());
 			settings->setAdminPasswordHash(password);
-			SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORDADMIN), "CHANGE");
+			SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORDADMIN, true);
 		}
 		isRunningPwaAdm = false;
 		delete dlgChangePassword;
@@ -2266,7 +2300,7 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 
 	case IDC_ADMINCLEAR: {
 		settings->setAdminPasswordHash("");
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORDADMIN), "SET");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORDADMIN, false);
 		return true;
 	}
 
@@ -2274,14 +2308,14 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 	{
 		settings->setPasswd("");
 		settings->savePassword();
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORD), (!settings->isPasswdSet()) ? "SET" : "CHANGE");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORD, settings->isPasswdSet());
 		return true;
 	}
 	case IDC_CLEARPASSWORDVO:
 	{
 		settings->setPasswdViewOnly("");
 		settings->saveViewOnlyPassword();
-		SetWindowText(GetDlgItem(hwnd, IDC_CHANGEPASSWORDVO), (!settings->isPasswdViewOnlySet()) ? "SET" : "CHANGE");
+		SetPasswordButtonText(hwnd, IDC_CHANGEPASSWORDVO, settings->isPasswdViewOnlySet());
 		return true;
 	}
 	case IDC_PLUGIN_BUTTON:
@@ -2326,13 +2360,13 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 			vncServer::AcceptQueryReject status = m_server->VerifyHost(tempchar);
 			switch (status) {
 			case vncServer::aqrAccept:
-				SetDlgItemText(hwnd, IDC_IP_CHECK_RESULT_LABEL, "Accept");
+				SetSettingsControlText(hwnd, IDC_IP_CHECK_RESULT_LABEL, IDS_SETTINGS_RULE_ACCEPT, L"Accept");
 				break;
 			case vncServer::aqrQuery:
-				SetDlgItemText(hwnd, IDC_IP_CHECK_RESULT_LABEL, "Query");
+				SetSettingsControlText(hwnd, IDC_IP_CHECK_RESULT_LABEL, IDS_SETTINGS_RULE_QUERY, L"Query");
 				break;
 			case vncServer::aqrReject:
-				SetDlgItemText(hwnd, IDC_IP_CHECK_RESULT_LABEL, "Reject");
+				SetSettingsControlText(hwnd, IDC_IP_CHECK_RESULT_LABEL, IDS_SETTINGS_RULE_REJECT, L"Reject");
 				break;
 			}
 		settings->setAuthhosts(oldAuthHost);
@@ -3168,14 +3202,14 @@ void PropertiesDialog::setServiceStatusText(HWND hwnd)
 		bool installed = processHelper::IsServiceInstalled();
 		bool running = processHelper::IsServiceRunning();
 		if (!installed) {
-			SetWindowText(GetDlgItem(hwnd, IDC_SERVICE_STATUS), "Service is not installed");
+			SetSettingsControlText(hwnd, IDC_SERVICE_STATUS, IDS_SETTINGS_SERVICE_MISSING, L"Service is not installed");
 			EnableWindow(GetDlgItem(hwnd, IDC_INSTALL_SERVICE), 1);
 			EnableWindow(GetDlgItem(hwnd, IDC_UNINSTALL_SERVICE), 0);
 			EnableWindow(GetDlgItem(hwnd, IDC_START_SERVICE), 0);
 			EnableWindow(GetDlgItem(hwnd, IDC_STOP_SERVICE), 0);
 		}
 		if (installed && running) {
-			SetWindowText(GetDlgItem(hwnd, IDC_SERVICE_STATUS), "Service installed and running");
+			SetSettingsControlText(hwnd, IDC_SERVICE_STATUS, IDS_SETTINGS_SERVICE_RUNNING, L"Service installed and running");
 			EnableWindow(GetDlgItem(hwnd, IDC_INSTALL_SERVICE), 0);
 			EnableWindow(GetDlgItem(hwnd, IDC_UNINSTALL_SERVICE), 0);
 			EnableWindow(GetDlgItem(hwnd, IDC_START_SERVICE), 0);
@@ -3183,7 +3217,7 @@ void PropertiesDialog::setServiceStatusText(HWND hwnd)
 		}
 
 		if (installed && !running) {
-			SetWindowText(GetDlgItem(hwnd, IDC_SERVICE_STATUS), "Service installed and not running");
+			SetSettingsControlText(hwnd, IDC_SERVICE_STATUS, IDS_SETTINGS_SERVICE_STOPPED, L"Service installed and not running");
 			EnableWindow(GetDlgItem(hwnd, IDC_INSTALL_SERVICE), 0);
 			EnableWindow(GetDlgItem(hwnd, IDC_UNINSTALL_SERVICE), 1);
 			EnableWindow(GetDlgItem(hwnd, IDC_START_SERVICE), 1);
