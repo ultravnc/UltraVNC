@@ -1,4 +1,4 @@
-// This file is part of UltraVNC
+﻿// This file is part of UltraVNC
 // https://github.com/ultravnc/UltraVNC
 // https://uvnc.com/
 //
@@ -252,6 +252,16 @@ void StripListName(char* name)
         *cut = '\0';
 }
 
+const wchar_t* ManagerText(HWND dialog, const wchar_t* english, const wchar_t* traditionalChinese)
+{
+    return GetWindowLongPtrW(dialog, DWLP_USER) ? traditionalChinese : english;
+}
+
+int ShowManagerMessage(HWND dialog, const wchar_t* text, UINT flags)
+{
+    return MessageBoxW(dialog, text, ManagerText(dialog, L"Token Manager", L"權杖管理員"), flags);
+}
+
 void UpdateFactorsLabel(HWND hDlg, const char* user)
 {
     if (!user || !*user)
@@ -265,11 +275,11 @@ void UpdateFactorsLabel(HWND hDlg, const char* user)
     hasTotp = std::find(t.begin(), t.end(), user) != t.end();
     hasScram = TokenCore::ReadProtectedValue("SCRAM", user, tmp) && !tmp.empty();
 
-    std::string label = "Factors: ";
-    if (hasTotp) label += "TOTP ";
-    if (hasScram) label += "SCRAM";
-    if (!hasTotp && !hasScram) label += "none";
-    SetDlgItemTextA(hDlg, IDC_TV_FACTORS, label.c_str());
+    std::wstring label = ManagerText(hDlg, L"Factors: ", L"驗證方式：");
+    if (hasTotp) label += L"TOTP ";
+    if (hasScram) label += L"SCRAM";
+    if (!hasTotp && !hasScram) label += ManagerText(hDlg, L"none", L"未設定");
+    SetDlgItemTextW(hDlg, IDC_TV_FACTORS, label.c_str());
 }
 
 void OnUserSelectionChanged(HWND hDlg)
@@ -337,21 +347,20 @@ void OnAddUser(HWND hDlg)
 
     if (strlen(user) == 0)
     {
-        MessageBoxA(hDlg, "Enter a username.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Enter a username.", L"請輸入使用者名稱。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
     std::string secret;
     if (!TokenCore::GenerateRandomBase32Secret(secret))
     {
-        MessageBoxA(hDlg, "Failed to generate a new secret.", "Token Manager", MB_OK | MB_ICONERROR);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Failed to generate a new secret.", L"無法產生新的密鑰。"), MB_OK | MB_ICONERROR);
         return;
     }
 
     if (!TokenCore::WriteTotpSecret(user, secret))
     {
-        MessageBoxA(hDlg, "Failed to save the secret.\nMake sure the account running the dialog can write to Credential Manager and the INI fallback.",
-                    "Token Manager", MB_OK | MB_ICONERROR);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Failed to save the secret.\nMake sure the account running the dialog can write to Credential Manager and the INI fallback.", L"無法儲存密鑰。\n請確認目前帳戶有權寫入認證管理員與備援 INI 檔。"), MB_OK | MB_ICONERROR);
         return;
     }
 
@@ -389,13 +398,14 @@ void OnRemoveUser(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user to remove.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user to remove.", L"請選取要移除的使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
-    char msg[300] = {};
-    sprintf_s(msg, "Remove user '%s'? This deletes their TOTP secret, SCRAM verifier and pending session token.", user);
-    if (MessageBoxA(hDlg, msg, "Token Manager", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    wchar_t msg[300] = {};
+    swprintf_s(msg, ManagerText(hDlg, L"Remove user '%hs'? This deletes their TOTP secret, SCRAM verifier and pending session token.",
+        L"要移除「%hs」嗎？這會刪除該使用者的 TOTP 密鑰、SCRAM 驗證資料與待用的工作階段權杖。"), user);
+    if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
 
     TokenCore::DeleteTotpSecret(user);
@@ -412,7 +422,7 @@ void OnSetPassword(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user first.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user first.", L"請先選取使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -420,7 +430,7 @@ void OnSetPassword(HWND hDlg)
     GetDlgItemTextA(hDlg, IDC_TV_PASSWORD, password, sizeof(password));
     if (!password[0])
     {
-        MessageBoxA(hDlg, "Enter a password in the Password field.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Enter a password in the Password field.", L"請在密碼欄位輸入密碼。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -428,7 +438,7 @@ void OnSetPassword(HWND hDlg)
     if (!ScramSha256::MakeVerifier(password, v) ||
         !TokenCore::WriteProtectedValue("SCRAM", user, ScramSha256::VerifierToString(v)))
     {
-        MessageBoxA(hDlg, "Failed to store the SCRAM verifier.", "Token Manager", MB_OK | MB_ICONERROR);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Failed to store the SCRAM verifier.", L"無法儲存 SCRAM 驗證資料。"), MB_OK | MB_ICONERROR);
         return;
     }
 
@@ -436,8 +446,7 @@ void OnSetPassword(HWND hDlg)
     SecureZeroMemory(password, sizeof(password));
     SetDlgItemTextA(hDlg, IDC_TV_PASSWORD, "");
 
-    MessageBoxA(hDlg, "SCRAM password stored. The plaintext is not saved — only the verifier.",
-                "Token Manager", MB_OK | MB_ICONINFORMATION);
+    ShowManagerMessage(hDlg, ManagerText(hDlg, L"SCRAM password stored. The plaintext is not saved — only the verifier.", L"已設定 SCRAM 密碼。系統只會儲存驗證資料。"), MB_OK | MB_ICONINFORMATION);
     RefreshUserList(hDlg);
     UpdateFactorsLabel(hDlg, user);
 }
@@ -447,7 +456,7 @@ void OnTestPassword(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user first.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user first.", L"請先選取使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -456,7 +465,7 @@ void OnTestPassword(HWND hDlg)
     if (!TokenCore::ReadProtectedValue("SCRAM", user, text) ||
         !ScramSha256::ParseVerifier(text, v))
     {
-        MessageBoxA(hDlg, "No SCRAM credential stored for this user.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"No SCRAM credential stored for this user.", L"此使用者尚未設定 SCRAM 憑證。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -464,7 +473,7 @@ void OnTestPassword(HWND hDlg)
     GetDlgItemTextA(hDlg, IDC_TV_PASSWORD, password, sizeof(password));
     if (!password[0])
     {
-        MessageBoxA(hDlg, "Enter the password to test in the Password field.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Enter the password to test in the Password field.", L"請在密碼欄位輸入要測試的密碼。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -472,10 +481,10 @@ void OnTestPassword(HWND hDlg)
     SecureZeroMemory(password, sizeof(password));
     SetDlgItemTextA(hDlg, IDC_TV_PASSWORD, "");
 
-    MessageBoxA(hDlg, ok ? "Password matches the stored verifier."
-                         : "Password does NOT match.",
-                "Token Manager", ok ? MB_OK | MB_ICONINFORMATION
-                                    : MB_OK | MB_ICONWARNING);
+    ShowManagerMessage(hDlg,
+        ok ? ManagerText(hDlg, L"Password matches the stored verifier.", L"密碼與已儲存的驗證資料相符。")
+           : ManagerText(hDlg, L"Password does NOT match.", L"密碼不符。"),
+        ok ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONWARNING);
 }
 
 void OnClearPassword(HWND hDlg)
@@ -483,13 +492,14 @@ void OnClearPassword(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user first.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user first.", L"請先選取使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
-    char msg[300] = {};
-    sprintf_s(msg, "Remove the SCRAM password for '%s'? SASL authentication will stop working for this user.", user);
-    if (MessageBoxA(hDlg, msg, "Token Manager", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    wchar_t msg[300] = {};
+    swprintf_s(msg, ManagerText(hDlg, L"Remove the SCRAM password for '%hs'? SASL authentication will stop working for this user.",
+        L"要清除「%hs」的 SCRAM 密碼嗎？該使用者將無法使用 SASL 驗證。"), user);
+    if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
 
     TokenCore::DeleteProtectedValue("SCRAM", user);
@@ -502,25 +512,26 @@ void OnClearTotp(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user first.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user first.", L"請先選取使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
     std::vector<std::string> users = TokenCore::ListTotpUsers();
     if (std::find(users.begin(), users.end(), user) == users.end())
     {
-        MessageBoxA(hDlg, "No TOTP credential is stored for this user.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"No TOTP credential is stored for this user.", L"此使用者尚未設定 TOTP 憑證。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
-    char msg[300] = {};
-    sprintf_s(msg, "Remove only the TOTP credential for '%s'? SCRAM and session credentials are preserved.", user);
-    if (MessageBoxA(hDlg, msg, "Token Manager", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    wchar_t msg[300] = {};
+    swprintf_s(msg, ManagerText(hDlg, L"Remove only the TOTP credential for '%hs'? SCRAM and session credentials are preserved.",
+        L"只清除「%hs」的 TOTP 憑證嗎？系統會保留 SCRAM 與工作階段憑證。"), user);
+    if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
 
     if (!TokenCore::DeleteTotpSecret(user))
     {
-        MessageBoxA(hDlg, "Failed to remove the TOTP credential.", "Token Manager", MB_OK | MB_ICONERROR);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Failed to remove the TOTP credential.", L"無法移除 TOTP 憑證。"), MB_OK | MB_ICONERROR);
         return;
     }
 
@@ -548,25 +559,26 @@ void OnResetUser(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user to reset.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user to reset.", L"請選取要重設 TOTP 的使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
-    char msg[300] = {};
-    sprintf_s(msg, "Reset the secret for '%s'? The old QR code will stop working.", user);
-    if (MessageBoxA(hDlg, msg, "Token Manager", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    wchar_t msg[300] = {};
+    swprintf_s(msg, ManagerText(hDlg, L"Reset the secret for '%hs'? The old QR code will stop working.",
+        L"要重設「%hs」的 TOTP 密鑰嗎？原有的 QR 碼將失效。"), user);
+    if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
 
     std::string secret;
     if (!TokenCore::GenerateRandomBase32Secret(secret))
     {
-        MessageBoxA(hDlg, "Failed to generate a new secret.", "Token Manager", MB_OK | MB_ICONERROR);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Failed to generate a new secret.", L"無法產生新的密鑰。"), MB_OK | MB_ICONERROR);
         return;
     }
 
     if (!TokenCore::WriteTotpSecret(user, secret))
     {
-        MessageBoxA(hDlg, "Failed to save the new secret.", "Token Manager", MB_OK | MB_ICONERROR);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Failed to save the new secret.", L"無法儲存新的密鑰。"), MB_OK | MB_ICONERROR);
         return;
     }
 
@@ -586,14 +598,14 @@ void OnShowQr(HWND hDlg)
     char user[256] = {};
     if (!GetSelectedUser(hDlg, user, sizeof(user)))
     {
-        MessageBoxA(hDlg, "Select a user to show the QR code.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"Select a user to show the QR code.", L"請選取要顯示 QR 碼的使用者。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
     std::string secret;
     if (!TokenCore::ReadTotpSecret(user, secret) || secret.empty())
     {
-        MessageBoxA(hDlg, "No stored secret found for this user.", "Token Manager", MB_OK | MB_ICONWARNING);
+        ShowManagerMessage(hDlg, ManagerText(hDlg, L"No stored secret found for this user.", L"找不到此使用者的密鑰。"), MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -606,6 +618,7 @@ INT_PTR CALLBACK TokenManagerDlgProc(HWND hDlg, UINT message, WPARAM wParam, LPA
     {
     case WM_INITDIALOG:
     {
+        SetWindowLongPtrW(hDlg, DWLP_USER, lParam);
         // Title-bar icon: the UltraVNC icon embedded in this DLL.
         HICON hIcon = (HICON)LoadImageW(g_hInst, MAKEINTRESOURCEW(IDI_TOKENMANAGER),
                                       IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
@@ -825,17 +838,24 @@ extern "C" __declspec(dllexport) int __cdecl tv_has_management_ui(void)
     return 1;
 }
 
-extern "C" __declspec(dllexport) int __cdecl tv_show_management_ui(HWND hwndParent)
+extern "C" __declspec(dllexport) int __cdecl tv_show_management_ui_for_language(HWND hwndParent, LANGID language)
 {
+    const bool traditionalChinese = language == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);
+    const int dialogId = traditionalChinese ? IDD_TVMANAGER_ZHTW : IDD_TVMANAGER;
     g_hQrBitmap = NULL;
-    INT_PTR ret = DialogBoxParamA(g_hInst, MAKEINTRESOURCEA(IDD_TVMANAGER), hwndParent,
-                                   TokenManagerDlgProc, 0);
+    INT_PTR ret = DialogBoxParamW(g_hInst, MAKEINTRESOURCEW(dialogId), hwndParent,
+                                   TokenManagerDlgProc, traditionalChinese);
     if (g_hQrBitmap)
     {
         DeleteObject(g_hQrBitmap);
         g_hQrBitmap = NULL;
     }
     return (ret == IDOK || ret == IDCANCEL) ? 1 : 0;
+}
+
+extern "C" __declspec(dllexport) int __cdecl tv_show_management_ui(HWND hwndParent)
+{
+    return tv_show_management_ui_for_language(hwndParent, MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL));
 }
 
 extern "C" __declspec(dllexport) int __cdecl tv_get_last_error(char* buf, size_t bufSize)

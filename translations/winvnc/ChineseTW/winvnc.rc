@@ -78,11 +78,11 @@ FONT 11, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     DEFPUSHBUTTON   "確定",IDOK,215,56,54,16
     CONTROL         IDB_LOGO64,IDC_VNCLOGO,"Static",SS_BITMAP | SS_CENTERIMAGE,7,1,39,39
-    LTEXT           "UltraVNC Server 1.4.4.0-dev",IDC_VERSION,49,5,197,11
-    LTEXT           "Copyright (C) 2002-2024 UltraVNC Team Members",IDC_NAME,49,27,272,12
-    LTEXT           "Website:",IDC_WWW2,15,65,31,9
+    LTEXT           "UltraVNC 伺服器",IDC_VERSION,49,5,197,11
+    LTEXT           "版權所有 (C) 2002-2024 UltraVNC 團隊成員",IDC_NAME,49,27,272,12
+    LTEXT           "網站：",IDC_WWW2,15,65,31,9
     LTEXT           "建置時間",IDC_BUILDTEXT,49,16,21,10
-    LTEXT           "BuildTime",IDC_BUILDTIME,72,16,92,10
+    LTEXT           "建置時間",IDC_BUILDTIME,72,16,92,10
     LTEXT           "https://uvnc.com/",IDC_WWW,47,65,126,8
     LTEXT           "組態檔：",IDC_CONFIG_FILE,17,44,250,8
 END
@@ -110,9 +110,9 @@ BEGIN
     PUSHBUTTON      "接受(&A)",IDACCEPT,7,74,53,14
     DEFPUSHBUTTON   "拒絕(&R)",IDREJECT,130,74,49,14
     LTEXT           "UltraVNC 伺服器收到下列位址的連線要求",IDC_STATIC_TEXT1,7,7,107,36
-    CTEXT           "<unknown host>",IDC_ACCEPT_IP,5,47,172,9,SS_CENTERIMAGE
+    CTEXT           "<未知主機>",IDC_ACCEPT_IP,5,47,172,9,SS_CENTERIMAGE
     CTEXT           "要接受這個連線嗎？",IDC_STATIC_TEXT,7,58,172,15,SS_CENTERIMAGE
-    CTEXT           "AutoReject:",IDC_ACCEPT_TIMEOUT,60,74,70,14,SS_CENTERIMAGE
+    CTEXT           "自動拒絕：",IDC_ACCEPT_TIMEOUT,60,74,70,14,SS_CENTERIMAGE
     CONTROL         IDB_LOGO64,IDC_ACCEPTLOGO,"Static",SS_BITMAP,130,7,43,39
 END
 
@@ -602,9 +602,9 @@ STRINGTABLE
 BEGIN
     ID_CURRENT_USER_PROP    "UltraVNC 伺服器: 目前使用者屬性"
     ID_DEFAULT_SYST_PROP    "UltraVNC 伺服器: 系統預設設定"
-    ID_DESKTOP_BITBLT_MEM   "vncDesktop: Memory device doesn't support GetDIBits\nUltraVNC Server cannot be used with this graphics device driver"
-    ID_DESKTOP_BITBLT_ROOT  "vncDesktop: Root device doesn't support BitBlt\nUltraVNC Server cannot be used with this graphics device driver"
-    ID_DESKTOP_PLANAR_NOTC  "vncDesktop: Current display is PLANAR, not CHUNKY!\nUltraVNC Server cannot be used with this graphics device driver"
+    ID_DESKTOP_BITBLT_MEM   "vncDesktop：記憶體裝置不支援 GetDIBits\nUltraVNC 伺服器無法使用這個顯示驅動程式"
+    ID_DESKTOP_BITBLT_ROOT  "vncDesktop：根裝置不支援 BitBlt\nUltraVNC 伺服器無法使用這個顯示驅動程式"
+    ID_DESKTOP_PLANAR_NOTC  "vncDesktop：目前顯示模式為 PLANAR，需使用 CHUNKY。\nUltraVNC 伺服器無法使用這個顯示驅動程式"
     ID_FAILED_CONNECT_LISTING_VIEW "連線到接聽的VNC Viewer失敗"
     ID_FAILED_INIT          "初始化通訊端系統失敗"
     ID_MB1                  "MB1"
@@ -616,7 +616,7 @@ STRINGTABLE
 BEGIN
     ID_WARNING              "警告"
     ID_WINVNC_ERROR         "UltraVNC 伺服器 - 錯誤"
-    ID_WINVNC_USAGE         "UltraVNC Server Usage"
+    ID_WINVNC_USAGE         "UltraVNC 伺服器使用方式"
     ID_WINVNC_WARNIN        "UltraVNC 伺服器 - 警告"
     ID_WVNC                 "WVNC"
 END
@@ -630,16 +630,16 @@ BEGIN
     ID_AUTOREJECT_U         "自動拒絕: %u"
     ID_CADERROR             "Ctrl-Alt-Del 需要服務權限"
     ID_CADERRORFILE         "在 winvnc.exe 所在的資料夾中找不到 cad.exe 檔案"
-    ID_CADPERMISSION        "Permission denied on cad.exe, UltraVNC must be installed in ""program files"" else special cad permission is refused."
+    ID_CADPERMISSION        "無法存取 cad.exe，UltraVNC 必須安裝於 ""program files"" else special cad permission is refused."
     ID_CANNOT_EDIT_DEFAULT_PREFS 
                             "You do not have sufficient privileges to edit the default local UltraVNC Server settings."
-    ID_CHAT_WITH_S_ULTRAVNC "UltraVNC Server - Chat with <%s>"
+    ID_CHAT_WITH_S_ULTRAVNC "UltraVNC 伺服器 - 與 <%s> 聊天"
 END
 
 STRINGTABLE
 BEGIN
     ID_SERV_SUCCESS_UNREG   "UltraVNC 伺服器服務已取消註冊"
-    ID_ULTRAVNC_TEXTCHAT    "The selected client is not an UltraVNC Viewer!\nIt presumably does not support Text Chat\n"
+    ID_ULTRAVNC_TEXTCHAT    "選取的用戶端並非 UltraVNC 檢視器，可能不支援文字聊天。\n"
     ID_ULTRAVNC_WARNING     "UltraVNC 警告"
     ID_UNABLE_INST          "無法安裝 UltraVNC 伺服器服務"
     ID_UNABLE_PROC_MSLOGON  "無法處理 MS-Logon"
@@ -647,11 +647,11 @@ END
 
 STRINGTABLE
 BEGIN
-    ID_SCM_NOT_HERE         "The SCM could not be contacted - the UltraVNC Server service was not installed"
+    ID_SCM_NOT_HERE         "無法連線至服務控制管理員，UltraVNC 伺服器服務未安裝。"
     ID_SERVHELP_NREM        "警告: 無法從登錄檔中刪除 ServiceHelper 條目"
     ID_SERVHELP_UNAB        "警告: 無法安裝 ServiceHelper 鉤子\n全域使用者特定登錄檔設定將不會被載入"
-    ID_SERV_CT_MISS         "The Service Control Manager could not be contacted - the UltraVNC Server service was not registered"
-    ID_SERV_CT_UNREG        "The Service Control Manager could not be contacted - the UltraVNC Server service was not unregistered"
+    ID_SERV_CT_MISS         "無法連線至服務控制管理員，UltraVNC 伺服器服務未註冊。"
+    ID_SERV_CT_UNREG        "無法連線至服務控制管理員，UltraVNC 伺服器服務未取消註冊。"
     ID_SERV_FAIL_ST         "UltraVNC 伺服器服務啟動失敗"
     ID_SERV_MK_UNREG        "UltraVNC 伺服器服務已標記為待取消註冊"
     ID_SERV_NCONTACT        "無法聯絡 UltraVNC 伺服器服務"
@@ -660,21 +660,21 @@ BEGIN
     ID_SERV_NOT_UNRG        "無法取消註冊 UltraVNC 伺服器服務"
     ID_SERV_NT_FOUND        "找不到 UltraVNC 伺服器服務"
     ID_SERV_OLD_REG         "UltraVNC 伺服器服務已註冊"
-    ID_SERV_SUCCESS_INST    "The UltraVNC Server service was successfully installed\nThe service will start now and will automatically\nbe run the next time this machine is rebooted"
-    ID_SERV_SUCCESS_REG     "The UltraVNC Server service was successfully registered\nThe service may be started from the Control Panel, and will\nautomatically be run the next time this machine is rebooted"
+    ID_SERV_SUCCESS_INST    "已安裝 UltraVNC 伺服器服務。\n服務現在會啟動，下次電腦開機時也會自動啟動。"
+    ID_SERV_SUCCESS_REG     "已註冊 UltraVNC 伺服器服務。\n可從控制台啟動服務，下次電腦開機時也會自動啟動。"
 END
 
 STRINGTABLE
 BEGIN
-    ID_NO_OVERRIDE_ERR      "This machine has been preconfigured with UltraVNC Server settings, which cannot be overridden by individual users. The preconfigured settings may be modified only by a System Administrator."
+    ID_NO_OVERRIDE_ERR      "這台電腦已預先設定 UltraVNC 伺服器。只有系統管理員可以更改這些設定。"
     ID_NO_PASSWD_NO_LOGON_WARN 
                             "WARNING: This machine has no default password set. UltraVNC Server will present the Default Properties dialog now to allow one to be entered."
     ID_NO_PASSWD_NO_OVERRIDE_ERR 
                             "No password has been set & this machine has been preconfigured to prevent users from setting their own.\nYou must contact a System Administrator to configure UltraVNC Server properly."
     ID_NO_PASSWD_NO_OVERRIDE_WARN 
                             "WARNING: This machine has been preconfigured to allow unauthenticated\nconnections to be accepted and to prevent users from enabling authentication."
-    ID_NO_PASSWORD_WARN     "WARNING: Running UltraVNC Server without setting a password is a dangerous security risk!\nUntil you set a password, UltraVNC Server will not accept incoming connections."
-    ID_NO_PLUGIN_DETECT     "未檢測到外掛..."
+    ID_NO_PASSWORD_WARN     "警告：未設定密碼就執行 UltraVNC 伺服器會有安全風險。\n請先設定密碼，伺服器才會接受連入要求。"
+    ID_NO_PLUGIN_DETECT     "未偵測到外掛程式…"
     ID_OUTGOING_CONNECTION  "對外連線"
     ID_PLUGIN_LOADIN        "正在載入外掛"
     ID_PLUGIN_NOT_LOAD      "無法載入外掛。\n\r請檢查其完整性。"
@@ -791,46 +791,46 @@ BEGIN
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,99,143,10
     LTEXT           "憑證指紋：",IDC_STATIC_THUMB,13,37,80,8
     EDITTEXT        IDC_VENCRYPT_THUMBPRINT,95,35,137,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "選取…",IDC_VENCRYPT_CERT_SELECT,239,35,40,12
-    PUSHBUTTON      "建立自簽憑證",IDC_VENCRYPT_CERT_GEN,288,35,56,12
+    PUSHBUTTON      "選取…",IDC_VENCRYPT_CERT_SELECT,236,35,43,14
+    PUSHBUTTON      "建立自簽憑證",IDC_VENCRYPT_CERT_GEN,283,35,68,14
     LTEXT           "權杖驗證 DLL：",IDC_STATIC_TOKEN,15,53,80,10
     EDITTEXT        IDC_VENCRYPT_DLLPATH,95,51,137,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "瀏覽…",IDC_VENCRYPT_DLL_BROWSE,239,51,40,12
-    PUSHBUTTON      "管理使用者…",IDC_VENCRYPT_MANAGE,288,51,55,12
+    PUSHBUTTON      "瀏覽…",IDC_VENCRYPT_DLL_BROWSE,236,51,43,14
+    PUSHBUTTON      "管理使用者…",IDC_VENCRYPT_MANAGE,283,51,68,14
     GROUPBOX        "",IDC_STATIC,10,66,345,60
-    LTEXT           "Allowed VeNCrypt subtypes",IDC_STATIC_SUBTYPES,16,66,160,8
+    LTEXT           "允許的 VeNCrypt 驗證類型",IDC_STATIC_SUBTYPES,16,66,160,8
     CONTROL         "X509-Vnc (261)",IDC_VENCRYPT_SUBTYPE_261,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,75,82,10
     CONTROL         "X509-Plain (262)",IDC_VENCRYPT_SUBTYPE_262,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,87,82,10
     CONTROL         "X509-SASL (263)",IDC_VENCRYPT_SUBTYPE_263,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,99,82,10
-    CONTROL         "Require SCRAM-SHA-256-PLUS",IDC_VENCRYPT_REQUIRE_PLUS,
+    CONTROL         "要求 SCRAM-SHA-256-PLUS",IDC_VENCRYPT_REQUIRE_PLUS,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,75,145,10
-    CONTROL         "Allow legacy authentication",IDC_VENCRYPT_ALLOW_LEGACY,
+    CONTROL         "允許舊版驗證",IDC_VENCRYPT_ALLOW_LEGACY,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,87,145,10
     CONTROL         "TokenTLS (300)",IDC_VENCRYPT_SUBTYPE_300,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,101,75,82,10
     CONTROL         "X509-MSLogonIII (301)",IDC_VENCRYPT_SUBTYPE_301,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,101,87,90,10
-    LTEXT           "Self-signed key bits:",IDC_STATIC,197,113,75,8
+    LTEXT           "自簽金鑰長度：",IDC_STATIC,197,113,75,8
     COMBOBOX        IDC_VENCRYPT_KEYBITS,282,111,62,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Web client (noVNC) HTTPS / TLS",IDC_NOVNC,6,131,349,50
-    LTEXT           "HTTPS port:",IDC_HTTPSPORT,13,145,45,8
-    EDITTEXT        IDC_TLS_NOVNC_PORT,60,143,40,12,ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT           "(enable TLS on the Connection tab)",IDC_TLSINFO,106,145,180,8
-    LTEXT           "Certificate thumbprint:",IDC_CERTTHUMBPRINT,13,164,80,8
+    GROUPBOX        "網頁檢視器（noVNC）HTTPS／TLS",IDC_NOVNC,6,131,349,50
+    LTEXT           "HTTPS 連接埠：",IDC_HTTPSPORT,13,145,58,8
+    EDITTEXT        IDC_TLS_NOVNC_PORT,74,143,40,12,ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "（請在「連線」分頁啟用 TLS）",IDC_TLSINFO,120,145,205,8
+    LTEXT           "憑證指紋：",IDC_CERTTHUMBPRINT,13,164,80,8
     EDITTEXT        IDC_TLS_THUMBPRINT,95,162,137,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "Select...",IDC_TLS_CERT_SELECT,239,162,40,12
-    PUSHBUTTON      "New self-signed",IDC_TLS_CERT_GEN,288,162,56,12
-    LTEXT           "Empty thumbprint = auto-generate self-signed certificate.",IDC_TLSINFO1,171,185,184,18
-    LTEXT           "Port/certificate TLS changes require a server restart.",IDC_TLSINFO2,13,185,151,19
+    PUSHBUTTON      "選取…",IDC_TLS_CERT_SELECT,236,162,43,14
+    PUSHBUTTON      "建立自簽憑證",IDC_TLS_CERT_GEN,283,162,68,14
+    LTEXT           "指紋留空時會自動產生自簽憑證。",IDC_TLSINFO1,171,185,184,18
+    LTEXT           "變更 TLS 連接埠或憑證後，須重新啟動伺服器。",IDC_TLSINFO2,13,185,151,19
 END
 
 IDD_SELECT_CERT DIALOGEX 0, 0, 280, 160
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Select certificate"
+CAPTION "選取憑證"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "Select the certificate used for TLS connections:",IDC_STATIC,7,7,266,8
+    LTEXT           "選取供 TLS 連線使用的憑證：",IDC_STATIC,7,7,266,8
     LISTBOX         IDC_SELECT_CERT_LIST,7,18,266,110,LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
-    DEFPUSHBUTTON   "OK",IDOK,123,138,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,180,138,50,14
+    DEFPUSHBUTTON   "確定",IDOK,123,138,50,14
+    PUSHBUTTON      "取消",IDCANCEL,180,138,50,14
 END
 
 IDD_PROPERTIESDIALOG DIALOGEX 0, 0, 380, 253
@@ -863,7 +863,7 @@ BEGIN
     CONTROL         "需要密碼",IDC_AUTHREQUIRED,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,175,68,9
     LTEXT           "需要管理員帳戶",IDC_STATIC,200,90,77,8
     LTEXT           "不建議停用密碼",IDC_STATIC,87,172,115,19
-    LTEXT           "加密密碼只能在此系統上解密",IDC_STATIC,20,67,251,8
+    LTEXT           "加密後的密碼只能在本機解密",IDC_STATIC,20,67,251,8
     PUSHBUTTON      "設定/更改...",IDC_CHANGEPASSWORD,83,15,64,14
     PUSHBUTTON      "清除",IDC_CLEARPASSWORD,161,15,50,14
     PUSHBUTTON      "設定/更改...",IDC_CHANGEPASSWORDVO,83,37,64,14
@@ -893,7 +893,7 @@ FONT 11, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     CONTROL         "將除錯資訊記錄到 WinVNC.log 檔案",IDC_LOG,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,18,139,10
     CONTROL         "錄製影片",IDC_VIDEO,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,13,46,58,10
-    PUSHBUTTON      "清除 AVI 編碼器",IDC_CLEAR,79,47,75,9
+    PUSHBUTTON      "清除 AVI 編碼器",IDC_CLEAR,79,47,91,12
     LTEXT           "路徑",IDC_STATIC,13,33,18,8
     EDITTEXT        IDC_EDIT_PATH,37,30,286,14,ES_AUTOHSCROLL
     GROUPBOX        "記錄",IDC_STATIC,7,8,344,196
@@ -991,7 +991,7 @@ BEGIN
     LTEXT           "需要提升權限：服務或以管理員身分執行",IDC_STATICELEVATED,185,154,166,19
     CONTROL         "自動",IDC_AUTOCAPT1,"Button",BS_AUTORADIOBUTTON,97,116,31,10
     CONTROL         "像素",IDC_AUTOCAPT2,"Button",BS_AUTORADIOBUTTON,161,116,31,10
-    CONTROL         "Blit",IDC_AUTOCAPT3,"Button",BS_AUTORADIOBUTTON,225,116,25,10
+    CONTROL         "位元區塊傳輸",IDC_AUTOCAPT3,"Button",BS_AUTORADIOBUTTON,225,116,25,10
     LTEXT           "傳統擷取",IDC_STATIC,13,116,54,8
     CONTROL         "",IDC_SLIDERFPS,"msctls_trackbar32",TBS_AUTOTICKS | TBS_TOP | WS_TABSTOP,71,130,133,12
     LTEXT           "畫面更新率上限",IDC_STATICFPS5,13,133,54,8
@@ -1052,7 +1052,7 @@ FONT 11, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     GROUPBOX        "鍵盤 && 滑鼠",IDC_STATIC,7,7,344,59,BS_LEFT
     CONTROL         "停用檢視器輸入",IDC_DISABLE_INPUTS,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,14,17,158,10
-    CONTROL         "停用本地輸入",IDC_DISABLE_LOCAL_INPUTS,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,14,29,158,10
+    CONTROL         "停用本機輸入",IDC_DISABLE_LOCAL_INPUTS,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,14,29,158,10
     CONTROL         "備用鍵盤",IDC_JAP_INPUTS,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,14,41,158,10
     CONTROL         "Windows 8 鍵盤助手",IDC_WIN8_HELPER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,184,30,158,10
     CONTROL         "國際鍵",IDC_UNICODE_INPUTS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,184,18,158,10

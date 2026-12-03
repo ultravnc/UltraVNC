@@ -1,4 +1,4 @@
-// This file is part of UltraVNC
+﻿// This file is part of UltraVNC
 // https://github.com/ultravnc/UltraVNC
 // https://uvnc.com/
 //
@@ -2051,7 +2051,20 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 			return TRUE;
 		}
 
-		showUi(hwnd);
+		typedef int(__cdecl *TV_SHOW_LOCALIZED_UI)(HWND, LANGID);
+		auto showLocalizedUi = reinterpret_cast<TV_SHOW_LOCALIZED_UI>(
+			GetProcAddress(hMod, "tv_show_management_ui_for_language"));
+		if (showLocalizedUi) {
+			char language[16]{};
+			GetPrivateProfileStringA("admin", "Language", "en", language, sizeof(language), configFile);
+			const LANGID langId = _stricmp(language, "zhtw") == 0
+				? MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL)
+				: MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL);
+			showLocalizedUi(hwnd, langId);
+		}
+		else {
+			showUi(hwnd);
+		}
 		FreeLibrary(hMod);
 	}
 	return TRUE;
@@ -2402,6 +2415,80 @@ bool PropertiesDialog::onCommand( int command, HWND hwnd, int subcommand)
 	}
 	return TRUE;
 }
+namespace {
+BOOL CALLBACK TranslateSecureVncLabel(HWND hwnd, LPARAM)
+{
+    wchar_t className[32]{};
+    GetClassNameW(hwnd, className, _countof(className));
+    if (wcscmp(className, L"Button") != 0 && wcscmp(className, L"Static") != 0)
+        return TRUE;
+
+    static const struct { const wchar_t* english; const wchar_t* chinese; } labels[] = {
+        {L"Created by Adam D. Walling", L"作者：Adam D. Walling"},
+        {L"Server will automatically create a new private key.", L"伺服器會自動建立新的私密金鑰。"},
+        {L"Enabled Ciphers", L"啟用的加密演算法"},
+        {L"Enabled Key Lengths", L"啟用的金鑰長度"},
+        {L"Generate Client Authentication Key", L"產生用戶端驗證金鑰"},
+        {L"Generate Server Key (advanced)", L"產生伺服器金鑰（進階）"},
+        {L"Use new key algorithm", L"使用新版金鑰演算法"},
+        {L"Passphrase:", L"通關密語："},
+        {L"Confirm:", L"確認密語："},
+        {L"Use 56-bit Blowfish cipher for passphrase", L"使用 56 位元 Blowfish 加密通關密語"},
+        {L"Close", L"關閉"},
+        {L"448-bit", L"448 位元"}, {L"256-bit", L"256 位元"},
+        {L"192-bit", L"192 位元"}, {L"128-bit", L"128 位元"}, {L"56-bit", L"56 位元"},
+        {L"3AES-CFB (128- to 256-bit keys)", L"3AES-CFB（128 至 256 位元）"},
+        {L"AES-CFB (128- to 256-bit keys)", L"AES-CFB（128 至 256 位元）"},
+        {L"AES (128- to 256-bit keys)", L"AES（128 至 256 位元）"},
+        {L"Blowfish (56- to 448-bit keys)", L"Blowfish（56 至 448 位元）"},
+        {L"IDEA (128-bit keys)", L"IDEA（128 位元）"},
+        {L"CAST5 (56- to 128-bit keys)", L"CAST5（56 至 128 位元）"},
+        {L"ARC4 (56- to 256-bit keys)", L"ARC4（56 至 256 位元）"},
+    };
+    wchar_t caption[256]{};
+    GetWindowTextW(hwnd, caption, _countof(caption));
+    std::wstring visibleText = caption;
+    wchar_t shortcut = 0;
+    const auto mnemonic = visibleText.find(L'&');
+    if (mnemonic != std::wstring::npos && mnemonic + 1 < visibleText.size()) {
+        shortcut = visibleText[mnemonic + 1];
+        visibleText.erase(mnemonic, 1);
+    }
+    const auto lastCharacter = visibleText.find_last_not_of(L" \t\r\n");
+    if (lastCharacter != std::wstring::npos)
+        visibleText.erase(lastCharacter + 1);
+    for (const auto& label : labels) {
+        if (visibleText == label.english) {
+            std::wstring translated = label.chinese;
+            if (shortcut) {
+                translated += L"（&";
+                translated += shortcut;
+                translated += L"）";
+            }
+            SetWindowTextW(hwnd, translated.c_str());
+            break;
+        }
+    }
+    return TRUE;
+}
+
+LRESULT CALLBACK TranslateSecureVncDialog(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code >= 0) {
+        const auto* message = reinterpret_cast<const CWPRETSTRUCT*>(lParam);
+        if (message->message == WM_INITDIALOG) {
+            wchar_t title[96]{};
+            GetWindowTextW(message->hwnd, title, _countof(title));
+            if (wcscmp(title, L"SecureVNCPlugin Configuration") == 0) {
+                SetWindowTextW(message->hwnd, L"SecureVNCPlugin 設定");
+                EnumChildWindows(message->hwnd, TranslateSecureVncLabel, 0);
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+}
+
 void PropertiesDialog::Secure_Plugin(char* szPlugin)
 {
 	auto m_pDSMPlugin = std::make_unique<CDSMPlugin>();
@@ -2441,7 +2528,16 @@ void PropertiesDialog::Secure_Plugin(char* szPlugin)
 		char DSMPluginConfig[512];
 		DSMPluginConfig[0] = '\0';
 		strcpy_s(DSMPluginConfig, settings->getDSMPluginConfig());
+		HHOOK localizationHook = nullptr;
+		char language[16]{};
+		GetPrivateProfileStringA("admin", "Language", "en", language, sizeof(language), configFile);
+		if (_stricmp(language, "zhtw") == 0 &&
+		    (_stricmp(szPlugin, "SecureVNCPlugin64.dsm") == 0 || _stricmp(szPlugin, "SecureVNCPlugin.dsm") == 0)) {
+			localizationHook = SetWindowsHookExW(WH_CALLWNDPROCRET, TranslateSecureVncDialog, nullptr, GetCurrentThreadId());
+		}
 		m_pDSMPlugin->SetPluginParams(hwnd2, szParams, DSMPluginConfig, &szNewConfig);
+		if (localizationHook)
+			UnhookWindowsHookEx(localizationHook);
 
 		if (szNewConfig != NULL && strlen(szNewConfig) > 0) {
 			strcpy_s(DSMPluginConfig, 511, szNewConfig);
