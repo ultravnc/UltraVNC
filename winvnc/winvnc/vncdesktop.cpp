@@ -1533,6 +1533,43 @@ vncDesktop::WriteMessageOnScreen(char * tt, BYTE *scrBuff, UINT scrBuffSize)
 #include "wtsapi32.h"
 char mytext22[1024] = "";
 
+static std::wstring PreConnectWideText(const char* text)
+{
+	const int size = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
+	if (size <= 1)
+		return {};
+	std::wstring result(size, L'\0');
+	if (!MultiByteToWideChar(CP_ACP, 0, text, -1, &result[0], size))
+		return {};
+	result.pop_back();
+	return result;
+}
+
+static std::wstring PreConnectSystemInfo(const char* text)
+{
+	std::wstring result = PreConnectWideText(text);
+	static const struct { const wchar_t* original; const wchar_t* translated; } labels[] = {
+		{ L"\nComputerName : ", L"\n\u96fb\u8166\u540d\u7a31\uff1a" },
+		{ L"\nIP : ", L"\nIP \u4f4d\u5740\uff1a" },
+		{ L"\nOS: ", L"\n\u4f5c\u696d\u7cfb\u7d71\uff1a" },
+		{ L" Processor)", L" \u8655\u7406\u5668)" },
+		{ L" Build:", L" \u7d44\u5efa\uff1a" },
+		{ L"Terminal Services in Remote Admin Mode", L"\u9060\u7aef\u7ba1\u7406\u6a21\u5f0f\u7684\u7d42\u7aef\u6a5f\u670d\u52d9" },
+		{ L"64 Bit Edition", L"64 \u4f4d\u5143\u7248" },
+		{ L"32 Bit Edition", L"32 \u4f4d\u5143\u7248" },
+		{ L"Tablet PC Edition", L"\u5e73\u677f\u96fb\u8166\u7248" },
+		{ L"Multiprocessor Free", L"\u591a\u8655\u7406\u5668\u6b63\u5f0f\u7248" },
+		{ L"Multiprocessor Checked", L"\u591a\u8655\u7406\u5668\u5075\u932f\u7248" },
+	};
+	for (const auto& label : labels) {
+		const size_t position = result.find(label.original);
+		if (position != std::wstring::npos)
+			result.replace(position, wcslen(label.original), label.translated);
+	}
+	return result;
+}
+
+
 void
 vncDesktop::WriteMessageOnScreenPreConnect(BYTE *scrBuff, UINT scrBuffSize)
 {
@@ -1682,29 +1719,74 @@ vncDesktop::WriteMessageOnScreenPreConnect(BYTE *scrBuff, UINT scrBuffSize)
 
 	FillRect(m_hmemdc, &rect, backgroundBrush);
 
-	HFONT hFont, hOldFont;
-	SetRect(&rect, 0, 10, 640, 640);
-    char *tout = "UltraVNC Server Experimental pre-connect window \n";
-	DrawText(m_hmemdc, tout, (int)strlen(tout), &rect, DT_CENTER);
 
+	const bool useTraditionalChinese = _stricmp(settings->getLanguage(), "zhtw") == 0;
+	if (strlen(mytext22) == 0)
+		getinfo(mytext22);
 
-	if (strlen(mytext22) == 0)getinfo(mytext22);
-
-	SetRect(&rect, 30, 50, 640, 640);
-	hFont = (HFONT)GetStockObject(ANSI_FIXED_FONT);
-	if ((hOldFont = (HFONT)SelectObject(m_hmemdc, hFont)))
+	if (useTraditionalChinese)
 	{
-		DrawText(m_hmemdc, mytext22, (int)strlen(mytext22), &rect, DT_LEFT | DT_WORDBREAK);
-		SelectObject(m_hmemdc, hOldFont);
+		HFONT font = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, L"Microsoft JhengHei");
+		HGDIOBJ oldFont = font ? SelectObject(m_hmemdc, font) : nullptr;
 
+		SetRect(&rect, 20, 10, 620, 38);
+		DrawTextW(m_hmemdc, L"UltraVNC \u9060\u7aef\u5de5\u4f5c\u968e\u6bb5", -1, &rect, DT_CENTER | DT_NOPREFIX);
+		std::wstring machine = PreConnectSystemInfo(mytext22);
+		SetRect(&rect, 30, 42, 610, 147);
+		DrawTextW(m_hmemdc, machine.c_str(), -1, &rect, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+
+		std::wstring menu = L"\u8acb\u6309\u9078\u9805\u524d\u7684\u82f1\u6587\u5b57\u6bcd\uff0c\u63a5\u5165\u5c0d\u61c9\u7684\u5de5\u4f5c\u968e\u6bb5\u3002\n\n";
+		for (int i = 0; i < aantal_session; ++i)
+		{
+			const auto& session = sesmsg[i];
+			if (session.ID == 0 || session.ID == 65536)
+				continue;
+			menu += static_cast<wchar_t>(L'a' + i);
+			menu += L") \u5de5\u4f5c\u968e\u6bb5 ";
+			menu += std::to_wstring(session.ID);
+			menu += L"  ";
+			menu += strcmp(session.name, "Console") == 0 ? L"\u672c\u6a5f\u4e3b\u63a7\u53f0" : PreConnectWideText(session.name);
+			menu += L"\u3000\u4f7f\u7528\u8005\uff1a";
+			menu += session.username[0] ? PreConnectWideText(session.username) : L"\u672a\u767b\u5165";
+			menu += L"\u3000\u72c0\u614b\uff1a";
+			menu += strcmp(session.type, "Active") == 0 ? L"\u4f7f\u7528\u4e2d" : PreConnectWideText(session.type);
+			menu += L'\n';
+		}
+		SetRect(&rect, 30, 155, 610, 640);
+		DrawTextW(m_hmemdc, menu.c_str(), -1, &rect, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+
+		if (oldFont)
+			SelectObject(m_hmemdc, oldFont);
+		if (font)
+			DeleteObject(font);
 	}
-
-	SetRect(&rect, 30, 180, 640, 640);
-	hFont = (HFONT)GetStockObject(ANSI_FIXED_FONT);
-	if ((hOldFont = (HFONT)SelectObject(m_hmemdc, hFont)))
+	else
 	{
-		DrawText(m_hmemdc, menustring, (int)strlen(menustring), &rect, DT_LEFT);
-		SelectObject(m_hmemdc, hOldFont);
+		HFONT hFont, hOldFont;
+		SetRect(&rect, 0, 10, 640, 640);
+	    char *tout = "UltraVNC Server Experimental pre-connect window \n";
+		DrawText(m_hmemdc, tout, (int)strlen(tout), &rect, DT_CENTER);
+
+
+
+		SetRect(&rect, 30, 50, 640, 640);
+		hFont = (HFONT)GetStockObject(ANSI_FIXED_FONT);
+		if ((hOldFont = (HFONT)SelectObject(m_hmemdc, hFont)))
+		{
+			DrawText(m_hmemdc, mytext22, (int)strlen(mytext22), &rect, DT_LEFT | DT_WORDBREAK);
+			SelectObject(m_hmemdc, hOldFont);
+
+		}
+
+		SetRect(&rect, 30, 180, 640, 640);
+		hFont = (HFONT)GetStockObject(ANSI_FIXED_FONT);
+		if ((hOldFont = (HFONT)SelectObject(m_hmemdc, hFont)))
+		{
+			DrawText(m_hmemdc, menustring, (int)strlen(menustring), &rect, DT_LEFT);
+			SelectObject(m_hmemdc, hOldFont);
+
+		}
 
 	}
 
