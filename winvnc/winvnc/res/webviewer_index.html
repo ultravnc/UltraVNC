@@ -3,245 +3,225 @@
 <head>
     <title>UltraVNC WebViewer</title>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <style>
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-        html { height: 100%; background: #1a1a2e; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; background: #1a1a2e; }
-
-        #toolbar {
-            display: flex; align-items: center; gap: 4px;
-            background: linear-gradient(135deg, #16213e 0%, #0f3460 100%);
-            color: #e0e0e0; padding: 4px 8px;
-            border-bottom: 1px solid #e94560;
-            height: 36px;
+        :root {
+            color-scheme: dark;
+            --ink: #eef5fb;
+            --muted: #afc1ce;
+            --line: #3b5260;
+            --shell: #12212a;
+            --surface: #1a2e39;
+            --input: #0f1c25;
+            --hover: #284550;
+            --accent: #9ee2d2;
+            --accent-ink: #102722;
+            --focus: #c5fff2;
+            --toolbar-height: 80px;
+            font: 14px/1.5 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+            color: var(--ink);
+            background: var(--input);
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; margin: 0; overflow: hidden; }
+        h1, h2, h3, p, fieldset { margin: 0; }
+        button, input, select, textarea { font: inherit; }
+        button {
+            border: 1px solid var(--line); border-radius: 7px; padding: .4rem .65rem; min-height: 34px;
+            background: var(--surface); color: var(--ink); cursor: pointer;
+        }
+        button:hover:not(:disabled) { background: var(--hover); border-color: #7395a0; }
+        button:disabled { cursor: default; color: #91a6b3; background: #1a2b34; border-color: #314651; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        input, select, textarea { accent-color: var(--accent); }
+        input:not([type=checkbox], [type=radio]), select, textarea {
+            color: var(--ink); background: var(--input); border: 1px solid #587483;
+            border-radius: 7px; padding: .55rem .65rem; min-width: 0;
+        }
+        input::placeholder, textarea::placeholder { color: #a9bbc6; opacity: 1; }
+        textarea { resize: vertical; }
+        .primary-action {
+            background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650;
+        }
+        .primary-action:hover:not(:disabled) { background: #c6f5ea; color: var(--accent-ink); border-color: #c6f5ea; }
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+            clip-path: inset(50%); white-space: nowrap; border: 0;
         }
 
-        #status {
-            flex: 1; text-align: center; font-size: 12px; font-weight: 500;
-            color: #a0c4ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        #toolbar { position: relative; z-index: 100; background: var(--shell); border-bottom: 1px solid var(--line); }
+        .toolbar-header { display: flex; align-items: center; gap: .85rem; min-height: 49px; padding: .4rem .9rem; }
+        .brand { font-size: 1.05rem; white-space: nowrap; font-weight: 700; }
+        #status { min-width: 0; flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #status[data-state=connected] { color: var(--accent); }
+        #status[data-state=error] { color: #ffc3b1; }
+        .toolbar-tools {
+            display: flex; align-items: center; gap: .45rem; overflow: auto;
+            padding: .3rem .9rem .55rem; scrollbar-width: thin;
         }
+        .tool-group { display: flex; gap: .35rem; align-items: center; flex: none; }
+        .tool-group + .tool-group { border-left: 1px solid var(--line); padding-left: .5rem; }
+        .tb-btn { white-space: nowrap; padding: .3rem .58rem; }
+        .tb-btn.active, .tb-btn[aria-expanded=true] { background: #214742; border-color: #678f85; color: #c9faee; }
+        #btn-disconnect { border-color: #8e665e; color: #ffddd2; }
+        #btn-reconnect, #idle-countdown { white-space: nowrap; }
+        #idle-countdown { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+        #idle-timeout { min-height: 34px; padding: .3rem .5rem; }
+        .header-actions { display: flex; flex: none; gap: .35rem; }
+        #monitor-btns { gap: .35rem; align-items: center; }
+        .tb-sep { width: 1px; height: 22px; background: var(--line); }
+        #screen-wrapper { min-width: 0; min-height: 0; overflow: hidden; position: relative; display: flex; background: #091319; }
+        #screen { display: contents; }
+        #screen canvas { display: block; flex-shrink: 0; }
+        #remote-pointer { position: fixed; pointer-events: none; z-index: 8; image-rendering: pixelated; }
 
-        .tb-btn {
-            background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
-            color: #e0e0e0; padding: 3px 10px; border-radius: 4px;
-            cursor: pointer; font-size: 11px; font-weight: 600; white-space: nowrap;
-            transition: background 0.15s, border-color 0.15s;
+        .floating-panel {
+            display: none; position: fixed; top: calc(var(--toolbar-height) + 8px);
+            right: 10px; z-index: 200; width: min(24rem, calc(100% - 20px));
+            border: 1px solid var(--line); border-radius: 10px; padding: .9rem;
+            background: var(--shell); box-shadow: 0 10px 24px #0006;
         }
-        .tb-btn:hover { background: rgba(233,69,96,0.3); border-color: #e94560; }
-        .tb-btn:active { background: rgba(233,69,96,0.5); }
-        .tb-btn.active { background: rgba(233,69,96,0.25); border-color: #e94560; color: #ff8fa3; }
+        .floating-panel.open { display: block; }
+        .floating-panel h2 { font-size: 1rem; margin-bottom: .5rem; }
+        #clipboard-text { width: 100%; min-height: 6rem; margin: .4rem 0 .6rem; }
+        #clipboard-send { display: block; margin-left: auto; }
+        .keys-grid { display: flex; flex-wrap: wrap; gap: .35rem; }
+        .key-btn { min-height: 32px; }
 
-        .tb-sep { width: 1px; background: rgba(255,255,255,0.15); height: 20px; margin: 0 2px; flex-shrink: 0; }
-
-        body { margin: 0; overflow: hidden; }
-
-        #toolbar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 100; }
-
-        #screen-wrapper {
-            position: fixed; top: 36px; left: 0; right: 0; bottom: 0;
-            overflow: hidden;
-            display: flex;
-            align-items: flex-start;
-            justify-content: flex-start;
-            background: #1a1a2e;
-        }
-        #screen {
-            display: contents;
-        }
-        #screen canvas {
-            display: block;
-            max-width: 100%;
-            max-height: 100%;
-        }
-
-        /* Clipboard panel */
-        #clipboard-panel {
-            display: none; position: fixed; top: 40px; right: 8px;
-            background: #16213e; border: 1px solid #e94560; border-radius: 6px;
-            padding: 8px; z-index: 200; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
-            width: 300px;
-        }
-        #clipboard-panel.open { display: block; }
-        #clipboard-panel label { color: #a0c4ff; font-size: 11px; display: block; margin-bottom: 4px; }
-        #clipboard-text {
-            width: 100%; height: 80px; background: #0f3460; color: #e0e0e0;
-            border: 1px solid rgba(255,255,255,0.2); border-radius: 4px;
-            padding: 4px; font-size: 12px; resize: vertical;
-        }
-        #clipboard-send {
-            margin-top: 6px; width: 100%; padding: 4px;
-            background: #e94560; color: white; border: none; border-radius: 4px;
-            cursor: pointer; font-size: 12px; font-weight: 600;
-        }
-        #clipboard-send:hover { background: #c73652; }
-
-        /* Keys panel */
-        #keys-panel {
-            display: none; position: fixed; top: 40px; left: 50%; transform: translateX(-50%);
-            background: #16213e; border: 1px solid #e94560; border-radius: 6px;
-            padding: 8px 12px; z-index: 200; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
-        }
-        #keys-panel.open { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-        .key-btn {
-            background: #0f3460; border: 1px solid rgba(255,255,255,0.2);
-            color: #e0e0e0; padding: 4px 10px; border-radius: 4px;
-            cursor: pointer; font-size: 11px; font-weight: 600;
-        }
-        .key-btn:hover { background: #e94560; border-color: #e94560; }
-
-        /* Password dialog */
         #password-dialog {
-            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
-            z-index: 300; align-items: center; justify-content: center;
+            position: fixed; inset: 0; z-index: 300; display: none; justify-content: center; align-items: center;
+            background: #081318d9; padding: 1rem; overflow: auto;
         }
         #password-dialog.open { display: flex; }
-        #password-box {
-            background: #16213e; border: 1px solid #e94560; border-radius: 8px;
-            padding: 20px; width: 280px; text-align: center;
+        #password-box, dialog {
+            border: 1px solid var(--line); border-radius: 12px; background: var(--shell); color: var(--ink);
         }
-        #password-box h3 { color: #a0c4ff; margin-bottom: 12px; font-size: 14px; }
-        #password-input {
-            width: 100%; padding: 6px; background: #0f3460; color: #e0e0e0;
-            border: 1px solid rgba(255,255,255,0.2); border-radius: 4px;
-            font-size: 13px; margin-bottom: 10px;
+        #password-box { width: min(100%, 26rem); max-height: 100%; overflow: auto; padding: clamp(1rem, 5vw, 1.5rem); }
+        #password-box h1, dialog h2 { font-size: 1.3rem; line-height: 1.3; }
+        #login-target { margin: .35rem 0 1.15rem; color: var(--muted); overflow-wrap: anywhere; }
+        .credential-field { display: grid; gap: .35rem; margin-bottom: .8rem; }
+        .credential-field label { font-weight: 600; }
+        #save-credentials-label { display: flex; align-items: center; gap: .55rem; margin: .95rem 0; color: var(--ink); }
+        #save-credentials { margin: 0; inline-size: 1rem; block-size: 1rem; flex: none; }
+        #use-saved-credentials { width: 100%; margin-bottom: .4rem; }
+        #credential-status { margin-bottom: .55rem; color: var(--muted); }
+        #password-ok { min-height: 42px; width: 100%; margin-top: .3rem; }
+
+        dialog { width: min(28rem, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 1.15rem; }
+        dialog::backdrop { background: #081318c9; }
+        .dialog-copy, #session-steps { color: var(--muted); margin: .7rem 0 1rem; }
+        .dialog-actions, .session-actions { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; }
+        #server-key-fingerprint {
+            display: block; overflow-wrap: anywhere; background: var(--input);
+            border: 1px solid var(--line); border-radius: 7px; padding: .75rem; margin-bottom: 1rem;
+            color: var(--accent); font-size: .9rem;
         }
-        #password-ok {
-            width: 100%; padding: 6px; background: #e94560; color: white;
-            border: none; border-radius: 4px; cursor: pointer; font-weight: 600;
-        }
-        #password-ok:hover { background: #c73652; }
-        #file-dialog {
-            color-scheme: dark; box-sizing: border-box; width: min(34rem, calc(100% - 24px));
-            max-height: calc(100% - 24px); padding: 0; border: 1px solid #4b6386;
-            border-radius: 12px; background: #15233a; color: #f1f6ff; accent-color: #9bc8ff;
-        }
-        #file-dialog { position: fixed; inset: 0; margin: auto; }
+        #session-dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin-top: .9rem; padding: .7rem; }
+        #session-dialog legend { padding-inline: .35rem; color: var(--muted); }
+        #session-dialog label { display: flex; gap: .5rem; padding: .3rem; align-items: center; }
+        #session-dialog input { margin: 0; }
+
+        #file-dialog { position: fixed; inset: 0; margin: auto; width: min(46rem, calc(100% - 24px)); padding: 0; }
         #file-dialog.is-positioned { right: auto; bottom: auto; margin: 0; }
-        #remote-pointer {
-            position: fixed; pointer-events: none; z-index: 8;
-            image-rendering: pixelated;
-        }
-        #session-dialog {
-            color-scheme: dark; box-sizing: border-box; width: min(28rem, calc(100% - 24px));
-            padding: 1rem; border: 1px solid #4b6386; border-radius: 10px;
-            background: #15233a; color: #f1f6ff;
-        }
-        #session-dialog::backdrop { background: #071224b8; }
-        #session-title { margin: 0 0 .8rem; }
-        #session-dialog fieldset { border: 1px solid #637c9f; border-radius: 6px; }
-        #session-dialog label { display: block; padding-block: .2rem; }
-        #session-steps { line-height: 1.5; }
-        .session-actions { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
-        .session-actions button { min-height: 2.25rem; padding: .3rem .55rem; }
-        #file-dialog::backdrop { background: #071224b8; }
-        #file-dialog form { margin: 0; display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
-        .file-heading, .file-footer {
-            display: flex; align-items: center; justify-content: space-between;
-            gap: .75rem; padding: .9rem 1.25rem; flex-shrink: 0;
-        }
-        .file-heading { border-bottom: 1px solid #354966; cursor: move; touch-action: none; user-select: none; }
-        .file-heading h3 { margin: 0; font-size: 1.15rem; }
-        .file-body { min-height: 0; padding: 1rem 1.25rem; overflow: auto; }
-        .file-body label { display: block; }
-        .file-modes {
-            display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; padding: .25rem;
-            margin: 0 0 1rem; border: 1px solid #354966; border-radius: 8px;
-        }
-        .file-modes label {
-            display: flex; align-items: center; gap: .45rem; padding: .5rem;
-            border-radius: 5px; cursor: pointer;
-        }
-        .file-modes label:has(input:checked) { background: #2b466b; }
+        #file-dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
+        .file-heading, .file-footer { display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+            padding: .75rem 1rem; flex: none; }
+        .file-heading { border-bottom: 1px solid var(--line); cursor: move; touch-action: none; user-select: none; }
+        .file-footer { border-top: 1px solid var(--line); background: var(--shell); }
+        .file-footer > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .35rem; }
+        .file-limit { color: var(--muted); font-size: .9rem; }
+        .file-body { min-height: 0; padding: .9rem 1rem; overflow: auto; }
+        .file-body > label { display: block; }
+        .file-modes { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; padding: .25rem;
+            margin-bottom: .8rem; border: 1px solid var(--line); border-radius: 8px; }
+        .file-modes label { display: flex; align-items: center; gap: .5rem; padding: .45rem; border-radius: 5px; cursor: pointer; }
+        .file-modes label:has(input:checked) { background: #214742; color: #c9faee; }
         .file-modes input, #file-overwrite { margin: 0; }
-        #file-path, #file-local {
-            display: block; box-sizing: border-box; width: 100%; margin: .35rem 0 .85rem;
-            padding: .55rem .65rem; border: 1px solid #637c9f; border-radius: 6px;
-            background: #0d1b30; color: inherit; font: inherit;
-        }
-        #file-path::placeholder, #file-folder::placeholder, #file-search::placeholder { color: #afc3df; }
-        #file-overwrite-box { margin: -.1rem 0 .8rem; }
-        #file-overwrite-box label { display: flex; align-items: baseline; gap: .5rem; }
-        #file-progress { width: 100%; height: .65rem; }
-        #file-status { margin: .25rem 0 0; color: #cbdcf2; overflow-wrap: anywhere; }
-        .file-footer { border-top: 1px solid #354966; }
-        .file-limit { color: #cbdcf2; font-size: .85rem; }
-        #file-dialog button {
-            min-height: 2.3rem; padding: .35rem .8rem; border: 1px solid #637c9f;
-            border-radius: 6px; background: #203553; color: inherit; font: inherit; cursor: pointer;
-        }
-        #file-dialog button:hover:not(:disabled) { background: #2b466b; }
-        #file-dialog #file-submit { background: #a9d0ff; border-color: #a9d0ff; color: #12233a; font-weight: 650; }
-        #file-dialog #file-submit:hover:not(:disabled) { background: #c4e0ff; }
-        #file-dialog button:disabled, .tb-btn:disabled { opacity: .55; cursor: default; }
-        #file-dialog :focus-visible { outline: 2px solid #b4d8ff; outline-offset: 2px; }
-
-        #file-dialog { width: min(44rem, calc(100% - 24px)); }
-        #file-browser { margin-bottom: .95rem; border: 1px solid #4b6386; border-radius: 7px; overflow: hidden; }
-        .file-location { display: flex; align-items: center; gap: .5rem; padding: .5rem .65rem; flex-wrap: wrap; }
-        .file-location + .file-location { padding-top: 0; }
-        #file-folder, #file-drive {
-            min-width: 0; padding: .4rem; border: 1px solid #637c9f; border-radius: 5px;
-            color: inherit; background: #0d1b30; font: inherit;
-        }
-        #file-folder { flex: 1 1 8rem; }
-        #file-browser .file-search { display: flex; align-items: center; gap: .65rem; padding: .35rem .75rem; }
-        #file-search { min-width: 0; flex: 1; padding: .35rem .45rem; color: inherit;
-            background: #0d1b30; border: 1px solid #637c9f; border-radius: 5px; font: inherit; }
-        #file-counter { margin: .25rem 0 .65rem; color: #cbdcf2; font-size: .88rem; font-variant-numeric: tabular-nums; }
-        #file-browser button { min-height: 2rem; }
-        .file-list-head, #file-list button {
-            display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 6rem;
-            gap: .6rem; text-align: left; align-items: center;
-        }
-        .file-list-head { box-sizing: border-box; padding: .35rem .75rem; background: #223754; color: #d7e5f8; }
+        #file-browser { margin-bottom: .85rem; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+        .file-location, .file-search { display: flex; align-items: center; gap: .45rem; padding: .45rem .6rem; flex-wrap: wrap; }
+        .file-location + .file-location, .file-search { padding-top: 0; }
+        #file-folder, #file-search { flex: 1 1 8rem; }
+        #file-list { list-style: none; margin: 0; padding: 0; max-height: min(27vh, 15rem); overflow: auto; }
+        .file-list-head, #file-list button { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 5rem;
+            gap: .45rem; text-align: left; align-items: center; padding: .35rem .65rem; }
+        .file-list-head { background: var(--surface); color: var(--muted); }
         .file-list-head span:last-child, #file-list button span:last-child { text-align: right; }
-        #file-list { list-style: none; margin: 0; padding: 0; max-height: min(26vh, 14rem); overflow: auto; }
-        #file-list button { border: 0; border-radius: 0; padding-inline: .75rem; background: transparent; }
-        #file-list button[aria-current="true"] { background: #2b466b; }
+        #file-list button { border: 0; border-radius: 0; background: transparent; }
+        #file-list button[aria-current=true] { background: #214742; color: #c9faee; }
         #file-list button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        #file-list-empty { margin: .5rem .75rem; color: #cbdcf2; }
+        #file-list-empty { color: var(--muted); margin: .5rem .65rem; }
+        #file-path, #file-local { width: 100%; margin: .3rem 0 .65rem; }
+        #file-local::file-selector-button { font: inherit; margin-right: .5rem; }
+        #file-overwrite-box label { display: flex; align-items: baseline; gap: .5rem; margin-bottom: .5rem; }
+        #file-progress { width: 100%; height: .65rem; }
+        #file-counter, #file-status { margin-top: .3rem; color: var(--muted); overflow-wrap: anywhere; }
+        #file-counter { font-variant-numeric: tabular-nums; }
         .file-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
-        #server-key-dialog:not([open]) { display: none; }
-        #server-key-dialog { max-width: min(28rem, 90vw); padding: 1rem; }
-        #server-key-dialog code { display: block; overflow-wrap: anywhere; margin: .75rem 0; }
-        #server-key-dialog button { padding: .4rem 1rem; margin-right: .4rem; }
+        @media (max-width: 520px) {
+            .toolbar-header { gap: .5rem; padding-inline: .55rem; }
+            .toolbar-tools { padding-inline: .55rem; }
+            .file-heading, .file-footer, .file-body { padding-inline: .7rem; }
+            .file-location, .file-search { padding-inline: .45rem; }
+            .file-location label[for=file-drive] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        }
     </style>
 </head>
 <body>
-    <div id="toolbar">
-        <button class="tb-btn" id="btn-session" title="Sign out of or restart remote Windows" disabled>Session</button>
-        <button class="tb-btn" id="btn-cad" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
-        <div class="tb-sep"></div>
-        <button class="tb-btn" id="btn-keys" title="Open the extra keys panel">Keys</button>
-        <button class="tb-btn" id="btn-clipboard" title="Open clipboard">Clipboard</button>
-        <div class="tb-sep"></div>
-        <div id="monitor-sep" class="tb-sep" style="display:none;"></div>
-        <div id="monitor-btns" style="display:none; gap:2px; align-items:center;"></div>
-        <div id="monitor-sep2" class="tb-sep" style="display:none;"></div>
-        <button class="tb-btn active" id="btn-scale" title="Scale the remote desktop to fit the window">Fit Screen</button>
-        <button class="tb-btn" id="btn-file" disabled>File Transfer</button>
-        <button class="tb-btn" id="btn-viewonly" title="Toggle view-only mode">View Only</button>
-        <button class="tb-btn" id="btn-fullscreen" title="Toggle fullscreen">Fullscreen</button>
-        <div class="tb-sep"></div>
-        <div id="status">Connecting…</div>
-        <div class="tb-sep"></div>
-        <button class="tb-btn" id="btn-disconnect" title="Disconnect">Disconnect</button>
-    </div>
+    <header id="toolbar">
+        <div class="toolbar-header">
+            <span class="brand">UltraVNC</span>
+            <span id="status" role="status" data-state="connecting">Connecting…</span>
+            <span id="idle-countdown" hidden></span>
+            <div class="header-actions">
+                <button id="btn-reconnect" class="tb-btn" hidden>Reconnect</button>
+                <button id="btn-disconnect" class="tb-btn">Disconnect</button>
+            </div>
+        </div>
+        <nav class="toolbar-tools" aria-label="Remote desktop tools">
+            <div class="tool-group">
+                <button id="btn-file" class="tb-btn" disabled>File Transfer</button>
+                <button id="btn-clipboard" class="tb-btn" aria-controls="clipboard-panel" aria-expanded="false">Clipboard</button>
+                <button id="btn-keys" class="tb-btn" aria-controls="keys-panel" aria-expanded="false">Keys</button>
+                <button id="btn-cad" class="tb-btn" title="Send to the remote computer">Ctrl+Alt+Del</button>
+            </div>
+            <div class="tool-group">
+                <div id="monitor-sep" class="tb-sep" style="display:none"></div>
+                <div id="monitor-btns" style="display:none"></div>
+                <div id="monitor-sep2" class="tb-sep" style="display:none"></div>
+                <button id="btn-scale" class="tb-btn active" aria-pressed="true">Fit to window</button>
+                <button id="btn-viewonly" class="tb-btn" aria-pressed="false">View only</button>
+                <button id="btn-fullscreen" class="tb-btn" aria-pressed="false">Fullscreen</button>
+            </div>
+            <div class="tool-group">
+                <button id="btn-session" class="tb-btn" disabled>Session actions</button>
+                <label class="sr-only" for="idle-timeout">Web idle timeout</label>
+                <select id="idle-timeout" title="Web idle timeout for this browser">
+                    <option value="0">Web idle: no timeout</option>
+                    <option value="15">Web idle: 15 minutes</option>
+                    <option value="30">Web idle: 30 minutes</option>
+                    <option value="60">Web idle: 1 hour</option>
+                    <option value="120">Web idle: 2 hours</option>
+                </select>
+            </div>
+        </nav>
+    </header>
+
 
     <div id="screen-wrapper"><div id="screen"></div></div>
 
     <!-- Clipboard panel -->
-    <div id="clipboard-panel">
-        <label>Clipboard (send to remote computer)</label>
+    <div id="clipboard-panel" class="floating-panel" aria-labelledby="clipboard-title">
+        <h2 id="clipboard-title">Clipboard</h2>
+        <label for="clipboard-text">Text to send to the remote computer</label>
         <textarea id="clipboard-text" placeholder="Type or paste text"></textarea>
-        <button id="clipboard-send">Send to Remote</button>
+        <button id="clipboard-send" class="primary-action">Send text</button>
     </div>
 
-    <!-- Extra keys panel -->
-    <div id="keys-panel">
+
+    <div id="keys-panel" class="floating-panel" aria-labelledby="keys-title">
+        <h2 id="keys-title">Send special keys</h2>
+        <div class="keys-grid">
         <button class="key-btn" data-key="Escape" data-keysym="0xFF1B">Esc</button>
         <button class="key-btn" data-key="Tab" data-keysym="0xFF09">Tab</button>
         <button class="key-btn" data-key="ctrl">Ctrl</button>
@@ -255,23 +235,38 @@
         <button class="key-btn" data-key="F5" data-keysym="0xFFC2">F5</button>
         <button class="key-btn" data-key="F11" data-keysym="0xFFC8">F11</button>
         <button class="key-btn" data-key="F12" data-keysym="0xFFC9">F12</button>
+        </div>
     </div>
 
     <!-- Credentials dialog -->
-    <div id="password-dialog">
-        <div id="password-box">
-            <h3 id="cred-title">Password Required</h3>
-            <input id="username-input" type="text" placeholder="Username" style="display:none;width:100%;padding:6px;background:#0f3460;color:#e0e0e0;border:1px solid rgba(255,255,255,0.2);border-radius:4px;font-size:13px;margin-bottom:6px;box-sizing:border-box;">
-            <input id="password-input" type="password" placeholder="Password">
-            <button id="password-ok">Connect</button>
-        </div>
+    <div id="password-dialog" role="dialog" aria-modal="true" aria-labelledby="cred-title">
+        <form id="password-box" method="post" aria-labelledby="cred-title">
+            <h1 id="cred-title">Connect to the remote computer</h1>
+            <p id="login-target"></p>
+            <div class="credential-field" id="username-field" hidden>
+                <label for="username-input">Username</label>
+                <input id="username-input" name="username" type="text" autocomplete="username"
+                       autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="credential-field">
+                <label for="password-input">Password</label>
+                <input id="password-input" name="password" type="password" autocomplete="current-password" required>
+            </div>
+            <label id="save-credentials-label" hidden>
+                <input id="save-credentials" type="checkbox"> Let the browser remember credentials
+            </label>
+            <button id="use-saved-credentials" type="button" hidden>Use saved credentials</button>
+            <p id="credential-status" role="status" hidden></p>
+            <button id="password-ok" class="primary-action" type="submit">Connect</button>
+        </form>
     </div>
+
 
     <canvas id="remote-pointer" hidden aria-hidden="true"></canvas>
 
     <dialog id="session-dialog" aria-labelledby="session-title">
         <form method="dialog">
-            <h3 id="session-title">Remote Windows session</h3>
+            <h2 id="session-title">Sign out or restart</h2>
             <fieldset>
                 <legend>Choose an action</legend>
                 <label><input type="radio" name="session-action" value="signout" checked> Sign out the remote user</label>
@@ -280,7 +275,7 @@
             <p id="session-steps" aria-live="polite"></p>
             <div class="session-actions">
                 <button value="cancel">Cancel</button>
-                <button id="session-open" type="button">Open Windows Security screen</button>
+                <button id="session-open" class="primary-action" type="button">Open Windows Security screen</button>
             </div>
         </form>
     </dialog>
@@ -288,7 +283,7 @@
     <dialog id="file-dialog" aria-labelledby="file-title">
         <form id="file-form">
             <header class="file-heading">
-                <h3 id="file-title">File Transfer</h3>
+                <h2 id="file-title">File Transfer</h2>
                 <button id="file-close" type="button">Close</button>
             </header>
             <div class="file-body">
@@ -313,7 +308,7 @@
                     </label>
                     <div class="file-list-head"><span>Remote items</span><span>Size</span></div>
                     <ul id="file-list" aria-label="Remote folders and files"></ul>
-                    <p id="file-list-empty">Load a remote drive or enter a folder path.</p>
+                    <p id="file-list-empty">Choose a remote drive or enter a folder path.</p>
                 </section>
 
                 <div id="file-local-box" hidden>
@@ -323,7 +318,7 @@
                 <label id="file-path-label" for="file-path">Remote file path</label>
                 <input id="file-path" placeholder="C:\Users\Public\example.txt" required spellcheck="false">
                 <div id="file-overwrite-box" hidden>
-                    <label><input id="file-overwrite" type="checkbox" disabled> Allow overwriting remote files with the same name</label>
+                    <label><input id="file-overwrite" type="checkbox" disabled> Allow overwriting matching files on the remote computer</label>
                 </div>
                 <progress id="file-progress" max="1" value="0" aria-label="File transfer progress" hidden></progress>
                 <p id="file-counter" hidden></p>
@@ -333,7 +328,7 @@
                 <span class="file-limit">Up to 3 GiB per file</span>
                 <div>
                     <button id="file-cancel" type="button" hidden>Cancel transfer</button>
-                    <button id="file-submit">Download file</button>
+                    <button id="file-submit" class="primary-action">Download file</button>
                 </div>
             </footer>
         </form>
@@ -341,130 +336,144 @@
 
 
     <dialog id="server-key-dialog" aria-labelledby="server-key-title">
-        <h3 id="server-key-title">Verify server key</h3>
-        <p>Compare this SHA-256 fingerprint with the one provided by your administrator before signing in.</p>
+        <h2 id="server-key-title">Verify the remote computer</h2>
+        <p class="dialog-copy">Compare this SHA-256 fingerprint with the one provided by your administrator before continuing.</p>
         <code id="server-key-fingerprint"></code>
-        <button id="server-key-accept" disabled>Fingerprint matches, continue</button>
-        <button id="server-key-cancel">Cancel</button>
+        <div class="dialog-actions">
+            <button id="server-key-cancel">Cancel</button>
+            <button id="server-key-accept" class="primary-action" disabled>Matches, continue</button>
+        </div>
     </dialog>
 
     <script type="module">
         import RFB from './core/rfb.js';
 
         const traditionalChinese = {
-            "Sign out of or restart remote Windows": "遠端 Windows 登出或重新啟動",
-            "Session": "工作階段",
-            "Remote Windows session": "遠端工作階段",
-            "Choose an action": "選擇動作",
-            "Sign out the remote user": "登出遠端使用者",
-            "Restart the remote computer": "重新啟動遠端電腦",
-            "Open Windows Security screen": "開啟 Windows 安全性畫面",
-            "Save your work on the remote computer. On the Windows Security screen, select the power icon and then Restart.": "先儲存遠端電腦上的工作。開啟 Windows 安全性畫面後，按右下角的電源圖示，再選「重新啟動」。",
-            "Save the remote user's work. On the Windows Security screen, select Sign out.": "先儲存遠端使用者的工作。開啟 Windows 安全性畫面後，選「登出」。",
+            " file(s).": " 個檔案。",
+            ": ": " 個檔案：",
             "UltraVNC WebViewer": "UltraVNC 網頁檢視器",
-            "Send Ctrl+Alt+Del": "傳送 Ctrl+Alt+Del",
-            "Open the extra keys panel": "開啟特殊按鍵面板",
-            "Keys": "特殊按鍵",
-            "Open clipboard": "開啟剪貼簿",
-            "Clipboard": "剪貼簿",
-            "Scale the remote desktop to fit the window": "將遠端桌面縮放至視窗大小",
-            "Fit Screen": "符合視窗",
-            "File Transfer": "檔案傳送",
-            "Toggle view-only mode": "切換唯讀模式",
-            "View Only": "唯讀",
-            "Toggle fullscreen": "切換全螢幕",
-            "Fullscreen": "全螢幕",
-            "Connecting…": "連線中…",
-            "Disconnect": "中斷連線",
-            "Clipboard (send to remote computer)": "剪貼簿（傳送到遠端電腦）",
-            "Type or paste text": "輸入或貼上文字",
-            "Send to Remote": "傳送到遠端",
-            "Password Required": "請輸入密碼",
-            "Username": "使用者名稱",
-            "Password": "密碼",
-            "Connect": "連線",
-            "Close": "關閉",
-            "Transfer direction": "傳送方向",
-            "Download from remote": "從遠端下載",
-            "Upload to remote": "上傳到遠端",
-            "Remote file browser": "遠端檔案瀏覽",
-            "Remote drive": "遠端磁碟",
-            "Select a drive": "選擇磁碟",
-            "Load drives": "載入磁碟",
             "Up one level": "上一層",
-            "Remote folder path": "遠端資料夾路徑",
-            "Enter a folder path": "輸入資料夾路徑",
-            "Open": "開啟",
-            "Filter by name": "篩選檔名",
-            "Enter part of a name": "輸入部分名稱",
-            "Remote items": "遠端項目",
-            "Size": "大小",
-            "Remote folders and files": "遠端資料夾與檔案",
-            "Load a remote drive or enter a folder path.": "載入遠端磁碟，或直接輸入資料夾路徑。",
-            "Local files": "本機檔案",
-            "Remote file path": "遠端檔案路徑",
-            "Allow overwriting remote files with the same name": "我確認可以覆蓋遠端同名檔案",
-            "File transfer progress": "檔案傳送進度",
-            "Up to 3 GiB per file": "單檔上限 3 GiB",
-            "Cancel transfer": "取消傳送",
+            "Upload interrupted. Reconnect and try again.": "上傳中斷。請重新連線後再試。",
+            "Upload to remote": "上傳到遠端",
+            "Upload files": "上傳檔案",
             "Download file": "下載檔案",
-            "Verify server key": "確認伺服器金鑰",
-            "Compare this SHA-256 fingerprint with the one provided by your administrator before signing in.": "請核對此 SHA-256 指紋與管理員提供的指紋，再繼續登入。",
-            "Fingerprint matches, continue": "指紋相符，繼續",
+            "Disconnect": "中斷連線",
+            "The server canceled the file transfer.": "伺服器已取消檔案傳送。",
+            "The server cannot write the file. Check the path and permissions.": "伺服器無法寫入檔案，請確認路徑及權限。",
+            "The server cannot open the file. Check the path and permissions.": "伺服器無法開啟檔案，請確認路徑及權限。",
+            "Use saved credentials": "使用已儲存的帳密",
+            "Username": "使用者名稱",
+            "Send to the remote computer": "傳送到遠端電腦",
+            "Send text": "傳送文字",
+            "Transfer direction": "傳送方向",
+            "Send special keys": "傳送特殊按鍵",
+            "View only": "僅供檢視",
+            "Allow overwriting matching files on the remote computer": "允許覆蓋遠端的同名檔案",
+            "Save the remote user's work. On the Windows Security screen, select Sign out.": "先儲存遠端使用者的工作。開啟 Windows 安全性畫面後，選「登出」。",
+            "Save your work on the remote computer. On the Windows Security screen, select the power icon and then Restart.": "先儲存遠端電腦上的工作。開啟 Windows 安全性畫面後，按右下角的電源圖示，再選「重新啟動」。",
+            "Fullscreen": "全螢幕",
+            "Clipboard": "剪貼簿",
             "Cancel": "取消",
-            "File transfer message exceeds the size limit": "檔案傳送訊息超過大小限制",
-            "Folder": "資料夾",
+            "Cancel transfer": "取消傳送",
+            "Up to 3 GiB per file": "單檔上限 3 GiB",
+            "Size": "大小",
+            "Password": "密碼",
+            "Transfer canceled because writing or verification could not keep up. Reconnect and try again.": "寫入或核對速度跟不上遠端傳送，已取消。請重新連線後再試。",
+            "Uploaded and verified ": "已上傳並核對 ",
+            "Disconnected": "已中斷連線",
+            "Verification canceled. The file was sent.": "已停止核對，檔案已傳送。",
+            "Saved ": "已儲存 ",
+            "Transfer canceled after switching to view-only mode.": "已切換成僅供檢視，檔案傳送已取消。",
+            "Transfer canceled.": "已取消傳送。",
+            "Save location selection canceled.": "已取消選擇儲存位置。",
+            "Connected, but the browser could not save the credentials": "已連線，但瀏覽器未能儲存帳密",
+            "Connected: ": "已連線：",
+            "Credentials filled in. Select Connect to continue.": "帳密已帶入，請按連線。",
+            "Download from remote": "從遠端下載",
             "No matching items.": "找不到符合的項目。",
-            "This folder is empty.": "這個資料夾沒有可顯示的項目。",
-            "Enter a full Windows folder path.": "請輸入完整的 Windows 資料夾路徑。",
+            "Unexpected file transfer data. Reconnect and try again.": "收到無法處理的檔案資料。請重新連線後再試。",
+            "Local files": "本機檔案",
+            "File Transfer": "檔案傳送",
+            "File transfer message exceeds the size limit": "檔案傳送訊息超過大小限制",
+            "File transfer progress": "檔案傳送進度",
+            "Download complete. Check your browser’s downloads.": "檔案已下載，可在瀏覽器的下載清單中查看。",
+            "File sent, but the remote copy could not be verified.": "檔案已傳送，但無法核對遠端檔案。",
+            "The file exceeds the limit or the connection is now view-only.": "檔案超過下載上限，或連線已切換成唯讀。",
+            "Uploading…": "正在上傳檔案…",
+            "Downloading…": "正在下載檔案…",
+            "Requesting saved credentials from the browser…": "正在向瀏覽器取用帳密…",
+            "Verifying the remote file…": "正在核對遠端檔案…",
+            "Checking transfer permissions…": "正在確認傳檔權限…",
             "Reading the remote location…": "正在讀取遠端位置…",
-            "Select a drive to browse.": "請選擇要瀏覽的磁碟。",
+            "Connecting…": "正在連線…",
+            "The browser did not return credentials for this address. Check your password manager or sign in manually and choose to save them.": "瀏覽器未提供這個網址的帳密。請在密碼管理員確認是否已儲存，或先手動登入並勾選記住帳密。",
+            "Could not retrieve credentials. Check whether they are saved for this address.": "瀏覽器無法讀取帳密。請確認這個網址的帳密是否已儲存。",
+            "Cannot save the file. Check disk space and permissions.": "無法儲存檔案，請確認磁碟空間與權限。",
+            "Cannot write or verify the file. Check disk space and permissions.": "無法寫入或核對檔案。請確認磁碟空間與權限。",
+            "Cannot verify the remote computer": "無法確認遠端電腦身分",
+            "Cannot open the save location. If the browser reports a certificate error, configure a trusted HTTPS certificate.": "無法開啟儲存位置。若瀏覽器顯示憑證錯誤，請先設定受信任的 HTTPS 憑證。",
             "Cannot open this folder. Check the path and permissions.": "無法開啟這個資料夾，請確認路徑與權限。",
+            "Keys": "特殊按鍵",
+            "Sign in to the remote computer": "登入遠端電腦",
+            "Sign out or restart": "登出或重新啟動",
+            "Session actions": "登出與重啟",
+            "Sign out the remote user": "登出遠端使用者",
+            "Matches, continue": "相符，繼續",
+            "Verify the remote computer": "確認遠端電腦身分",
+            "File ": "第 ",
+            "Filter by name": "篩選檔名",
+            "Web session expired due to inactivity. Reconnect to continue.": "網頁閒置時間已到，請重新連線",
+            "Web idle timeout": "網頁閒置逾時",
+            "Web idle timeout for this browser": "網頁閒置逾時，僅套用到這個瀏覽器",
+            "Web idle: 1 hour": "網頁閒置：1 小時",
+            "Web idle: 15 minutes": "網頁閒置：15 分鐘",
+            "Web idle: 2 hours": "網頁閒置：2 小時",
+            "Web idle: 30 minutes": "網頁閒置：30 分鐘",
+            "Web idle: no timeout": "網頁閒置：不斷線",
+            "Fit to window": "縮放至視窗",
+            "Monitor ": "螢幕 ",
+            "Text to send to the remote computer": "要傳到遠端的文字",
+            "Compare this SHA-256 fingerprint with the one provided by your administrator before continuing.": "請和管理員提供的 SHA-256 指紋比對。相符後再繼續登入。",
+            "Enter a full Windows folder path.": "請輸入完整的 Windows 資料夾路徑。",
+            "Enter a full Windows path including the filename.": "請輸入完整的 Windows 路徑，包含檔名。",
+            "Enter a valid remote destination folder path.": "請輸入有效的遠端儲存資料夾路徑。",
+            "Choose files up to 3 GiB each and confirm whether matching files may be overwritten.": "請選擇單檔不超過 3 GiB 的檔案，並確認是否允許覆蓋同名檔案。",
+            "Select a drive to browse.": "請選擇要瀏覽的磁碟。",
+            "Choose a remote drive or enter a folder path.": "請選擇遠端磁碟，或輸入資料夾路徑。",
+            "Let the browser remember credentials": "讓瀏覽器記住帳密",
+            "Folder": "資料夾",
             "Showing the first 2,000 items in this folder.": "資料夾項目過多，已顯示前 2,000 項。",
+            "Load drives": "載入磁碟",
+            "Type or paste text": "輸入或貼上文字",
+            "Enter a folder path": "輸入資料夾路徑",
+            "Enter the connection password": "輸入連線密碼",
+            "Enter part of a name": "輸入部分名稱",
+            "Direct downloads in this browser are limited to 32 MiB. Use Chrome or Edge with file picker support.": "這個瀏覽器只能直接下載 32 MiB。請使用支援儲存視窗的 Chrome 或 Edge。",
+            "This folder is empty.": "這個資料夾沒有可顯示的項目。",
+            "This connection does not have file transfer permission.": "這個連線沒有傳檔權限。",
+            "Connect": "連線",
+            "Connection lost. Reconnect to continue.": "連線中斷，請重新連線",
+            "Connect to the remote computer": "連線到遠端電腦",
+            "Connection lost before the transfer finished.": "連線已中斷，檔案傳送未完成。",
             "Remote destination folder": "遠端儲存資料夾",
             "Remote destination path (including filename)": "遠端儲存路徑（含檔名）",
-            "Upload files": "上傳檔案",
-            "The server did not respond. Reconnect and try again.": "伺服器沒有回應。請重新連線後再試。",
-            "Uploading…": "正在上傳檔案…",
-            "Verifying the remote file…": "正在核對遠端檔案…",
-            "Upload interrupted. Reconnect and try again.": "上傳中斷。請重新連線後再試。",
-            "Transfer canceled because writing or verification could not keep up. Reconnect and try again.": "寫入或核對速度跟不上遠端傳送，已取消。請重新連線後再試。",
+            "Remote desktop tools": "遠端桌面工具",
             "The remote file differs from the local file. Reconnect and try again.": "遠端檔案內容與本機不同，請重新連線後再試。",
-            "Cannot write or verify the file. Check disk space and permissions.": "無法寫入或核對檔案。請確認磁碟空間與權限。",
-            "Cannot save the file. Check disk space and permissions.": "無法儲存檔案，請確認磁碟空間與權限。",
-            "Saved ": "已儲存 ",
-            ".": "。",
-            "Uploaded and verified ": "已上傳並核對 ",
-            " file(s).": " 個檔案。",
-            "The server did not allow file transfers on this connection.": "伺服器未允許這個連線傳送檔案。",
-            "The server cannot write the file. Check the path and permissions.": "伺服器無法寫入檔案，請確認路徑及權限。",
-            "File sent, but the remote copy could not be verified.": "檔案已傳送，但無法核對遠端檔案。",
-            "The server cannot open the file. Check the path and permissions.": "伺服器無法開啟檔案，請確認路徑及權限。",
-            "Direct downloads in this browser are limited to 32 MiB. Use Chrome or Edge with file picker support.": "這個瀏覽器只能直接下載 32 MiB。請使用支援儲存視窗的 Chrome 或 Edge。",
-            "The file exceeds the limit or the connection is now view-only.": "檔案超過下載上限，或連線已切換成唯讀。",
-            "Downloading…": "正在下載檔案…",
-            "File downloaded. Check your browser's downloads.": "已下載檔案，可在瀏覽器的下載清單查看。",
-            "The server canceled the file transfer.": "伺服器已取消檔案傳送。",
-            "Unexpected file transfer data. Reconnect and try again.": "收到無法處理的檔案資料。請重新連線後再試。",
-            "Verification canceled. The file was sent.": "已停止核對，檔案已傳送。",
-            "Transfer canceled.": "已取消傳送。",
-            "File ": "第 ",
-            "/": "／",
-            ": ": " 個檔案：",
-            "Checking file transfer permissions…": "正在確認檔案傳送權限…",
-            "Select files up to 3 GiB each and confirm permission to overwrite matching names.": "請選取每個 3 GiB 以內的檔案，並確認可覆蓋同名檔案。",
-            "Enter a valid remote destination folder path.": "請輸入有效的遠端儲存資料夾路徑。",
-            "Enter a full Windows file path, including the filename.": "請輸入完整的 Windows 檔案路徑，包含檔名。",
-            "Save location selection canceled.": "已取消選擇儲存位置。",
-            "Cannot open the save location. If the browser reports a certificate error, configure a trusted HTTPS certificate.": "無法開啟儲存位置。若瀏覽器顯示憑證錯誤，請先設定受信任的 HTTPS 憑證。",
-            "Cannot verify server key": "無法核對伺服器金鑰",
-            "Connected: ": "已連線：",
-            "Monitor ": "螢幕 ",
-            "Connection lost before the transfer finished.": "連線已中斷，檔案傳送未完成。",
-            "Disconnected": "已中斷連線",
-            "Connection lost. Reload to reconnect.": "連線已中斷，請重新整理網頁後再連線",
-            "Login Required": "請登入",
-            "Transfer canceled because the connection changed to view-only.": "已切換成唯讀，檔案傳送已取消。"
+            "Remote file browser": "遠端檔案瀏覽",
+            "Remote file path": "遠端檔案路徑",
+            "Remote drive": "遠端磁碟",
+            "Remote folders and files": "遠端資料夾與檔案",
+            "Remote folder path": "遠端資料夾路徑",
+            "The remote computer did not respond. Reconnect and try again.": "遠端電腦沒有回應，請重新連線再試。",
+            "Remote items": "遠端項目",
+            "Choose an action": "選擇動作",
+            "Select a drive": "選擇磁碟",
+            "Restart the remote computer": "重新啟動遠端電腦",
+            "Reconnect": "重新連線",
+            "Open": "開啟",
+            "Open Windows Security screen": "開啟 Windows 安全性畫面",
+            "Idle time left ": "閒置剩餘 ",
+            "Close": "關閉"
         };
 
         const useTraditionalChinese = /^(?:zh-(?:TW|HK|MO)(?:-|$)|zh-Hant(?:-|$))/i.test(navigator.language);
@@ -483,7 +492,6 @@
                 }
             }
         }
-
 
         function readParam(name, def) {
             const re = new RegExp('[?&]' + name + '=([^&#]*)');
@@ -615,7 +623,7 @@
             }
             fileList.replaceChildren(fragment);
             fileListEmpty.hidden = ordered.length !== 0;
-            fileListEmpty.textContent = search ? tr("No matching items.") : remoteDirectory ? tr("This folder is empty.") : tr("Load a remote drive or enter a folder path.");
+            fileListEmpty.textContent = search ? tr("No matching items.") : remoteDirectory ? tr("This folder is empty.") : tr("Choose a remote drive or enter a folder path.");
         }
 
         function browseRemote(path = '', keepStatus = false) {
@@ -755,7 +763,7 @@
         function refreshFileTimeout() {
             clearTimeout(transfer.timer);
             transfer.timer = setTimeout(() => {
-                finishTransfer(tr("The server did not respond. Reconnect and try again."));
+                finishTransfer(tr("The remote computer did not respond. Reconnect and try again."));
                 rfb?.disconnect();
             }, 30000);
         }
@@ -897,7 +905,7 @@
             }
             if (type === fileMessage.access && transfer.stage === 'access') {
                 if (size !== 1 || rfb.viewOnly) {
-                    finishTransfer(tr("The server did not allow file transfers on this connection."));
+                    finishTransfer(tr("This connection does not have file transfer permission."));
                 } else if (transfer.browse) {
                     transfer.stage = 'browse';
                     const drives = transfer.browse === 'drives';
@@ -958,7 +966,7 @@
                     link.href = URL.createObjectURL(new Blob(transfer.parts));
                     link.click();
                     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-                    finishTransfer(tr("File downloaded. Check your browser's downloads."));
+                    finishTransfer(tr("Download complete. Check your browser’s downloads."));
                 }
                 return;
             }
@@ -1038,7 +1046,7 @@
             updateFileForm();
             fileStatus.textContent = total > 1
                 ? tr("File ") + (total - pending.length) + '／' + total + tr(": ") + task.name
-                : tr("Checking file transfer permissions…");
+                : tr("Checking transfer permissions…");
             refreshFileTimeout();
             sendFileMessage(fileMessage.abort, { param: 3 });
         }
@@ -1050,7 +1058,7 @@
             const uploading = fileForm.elements['file-mode'].value === 'upload';
             const files = uploading ? Array.from(fileLocal.files) : [];
             if (uploading && (!files.length || !fileOverwrite.checked || files.some(file => file.size > maxFileSize))) {
-                fileStatus.textContent = tr("Select files up to 3 GiB each and confirm permission to overwrite matching names.");
+                fileStatus.textContent = tr("Choose files up to 3 GiB each and confirm whether matching files may be overwritten.");
                 return;
             }
             const directory = path.replace(/\\+$/, '') + '\\';
@@ -1058,7 +1066,7 @@
                 : [makeFileTask(path, files[0])];
             if (tasks.some(task => !task)) {
                 fileStatus.textContent = files.length > 1 ? tr("Enter a valid remote destination folder path.")
-                    : tr("Enter a full Windows file path, including the filename.");
+                    : tr("Enter a full Windows path including the filename.");
                 return;
             }
             if (!uploading && typeof window.showSaveFilePicker === 'function') {
@@ -1109,7 +1117,7 @@
             } catch {
                 if (connection === rfb) {
                     connection.disconnect();
-                    setStatus(tr("Cannot verify server key"), '#ff6b6b');
+                    setStatus(tr("Cannot verify the remote computer"), 'error');
                 }
             }
         }
@@ -1124,19 +1132,24 @@
         let keepAliveInterval = null;
 
 
-        function setStatus(text, color) {
+        function setStatus(text, state = 'connecting') {
             const el = document.getElementById('status');
             el.textContent = text;
-            el.style.color = color || '#a0c4ff';
+            el.dataset.state = state;
+            el.title = text;
         }
 
         function connect() {
             setStatus(tr("Connecting…"));
+            desktopName = '';
+            document.getElementById('btn-reconnect').hidden = true;
+            document.getElementById('btn-disconnect').hidden = false;
             const screen = document.getElementById('screen');
             const Client = builtinHttps ? BuiltinWebRFB : RFB;
             rfb = new Client(screen, url,
                 password ? { credentials: { password } } : {});
             rfb.viewOnly = viewOnlyActive;
+            rfb.scaleViewport = cssScaleActive;
             rfb.remotePointerPosition = builtinHttps;
             if (builtinHttps) {
                 rfb.showDotCursor = true;
@@ -1150,7 +1163,7 @@
             rfb.addEventListener('disconnect',           onDisconnect);
             rfb.addEventListener('credentialsrequired',  onCredentials);
             rfb.addEventListener('serververification',     onServerVerification);
-            rfb.addEventListener('desktopname',          e => { desktopName = e.detail.name; setStatus(tr("Connected: ") + desktopName, '#69ff6e'); });
+            rfb.addEventListener('desktopname',          e => { desktopName = e.detail.name; setStatus(tr("Connected: ") + desktopName, 'connected'); });
             rfb.addEventListener('clipboard',            onClipboard);
             rfb.addEventListener('ultraVncMonitorInfo', onMonitorInfo);
             rfb.addEventListener('ultraVncDesktopResized', onDesktopSize);
@@ -1227,31 +1240,8 @@
 
         function applyScale() {
             if (!rfb) return;
-            const canvas = document.querySelector('#screen canvas');
-            if (!canvas) return;
-            if (!cssScaleActive) {
-                canvas.style.width = '';
-                canvas.style.height = '';
-                canvas.style.marginLeft = '';
-                canvas.style.marginTop = '';
-                canvas.style.transform = '';
-                return;
-            }
-            const wrapper = document.getElementById('screen-wrapper');
-            const cw = wrapper.clientWidth;
-            const ch = wrapper.clientHeight;
-            const fw = canvas.width;
-            const fh = canvas.height;
-            if (!fw || !fh) return;
-            const scale = Math.min(cw / fw, ch / fh);
-            const scaledW = Math.floor(fw * scale);
-            const scaledH = Math.floor(fh * scale);
-            // Use CSS width/height so the canvas occupies correct layout space (no scrollbars)
-            canvas.style.width  = scaledW + 'px';
-            canvas.style.height = scaledH + 'px';
-            canvas.style.transform = '';
-            canvas.style.marginLeft = Math.floor((cw - scaledW) / 2) + 'px';
-            canvas.style.marginTop  = '0px';
+            if (rfb.scaleViewport !== cssScaleActive) rfb.scaleViewport = cssScaleActive;
+            requestAnimationFrame(showRemotePointer);
         }
 
         function sendKeepAlive() {
@@ -1269,6 +1259,48 @@
         const remotePointer = document.getElementById('remote-pointer');
         const remotePointerContext = remotePointer.getContext('2d');
         let remotePointerPosition = null;
+
+        const idleTimeout = document.getElementById('idle-timeout');
+        const idleCountdown = document.getElementById('idle-countdown');
+        const idleStorageKey = 'UltraVNC-web-idle-minutes';
+        let lastActivity = Date.now();
+        let inactivityInterval = null;
+        let disconnectedForInactivity = false;
+
+        try {
+            const preference = localStorage.getItem(idleStorageKey);
+            if (Array.from(idleTimeout.options).some(option => option.value === preference)) idleTimeout.value = preference;
+        } catch {}
+
+        function updateIdleCountdown() {
+            const limit = Number(idleTimeout.value) * 60;
+            if (inactivityInterval === null || !limit) {
+                idleCountdown.hidden = true;
+                return;
+            }
+            if (transfer) lastActivity = Date.now();
+            const seconds = Math.max(0, limit - Math.floor((Date.now() - lastActivity) / 1000));
+            const minutes = Math.floor(seconds / 60);
+            idleCountdown.textContent = tr("Idle time left ") + minutes + ':' + String(seconds % 60).padStart(2, '0');
+            idleCountdown.hidden = false;
+            if (!seconds && !disconnectedForInactivity) {
+                disconnectedForInactivity = true;
+                rfb?.disconnect();
+            }
+        }
+
+        idleTimeout.onchange = () => {
+            try { localStorage.setItem(idleStorageKey, idleTimeout.value); } catch {}
+            lastActivity = Date.now();
+            updateIdleCountdown();
+        };
+        function noteActivity(event) {
+            if (event.isTrusted && inactivityInterval !== null) lastActivity = Date.now();
+        }
+        for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) {
+            document.addEventListener(type, noteActivity, { capture: true, passive: true });
+        }
+        document.addEventListener('visibilitychange', updateIdleCountdown);
 
         function showRemotePointer() {
             const canvas = rfb?._canvas;
@@ -1334,15 +1366,29 @@
         };
 
         function onConnect() {
+            if (credentialToSave) {
+                const saved = credentialToSave;
+                credentialToSave = null;
+                navigator.credentials.store(saved).catch(() => {
+                    setStatus(tr("Connected, but the browser could not save the credentials"), 'connected');
+                });
+            }
             sessionButton.disabled = viewOnlyActive;
             fileButton.disabled = !builtinHttps || viewOnlyActive;
-            setStatus(tr("Connected: ") + (desktopName || host), '#69ff6e');
+            setStatus(tr("Connected: ") + (desktopName || host), 'connected');
             setTimeout(() => { sendSetMonitor(0); }, 400);
             setTimeout(applyScale, 1000);
             keepAliveInterval = setInterval(sendKeepAlive, 5000);
+            disconnectedForInactivity = false;
+            lastActivity = Date.now();
+            inactivityInterval = setInterval(updateIdleCountdown, 1000);
+            updateIdleCountdown();
         }
 
         function onDisconnect(e) {
+            credentialToSave = null;
+            credentialForm.reset();
+            setCredentialDialog(false);
             sessionButton.disabled = true;
             if (sessionDialog.open) sessionDialog.close();
             clearRemotePointer();
@@ -1359,22 +1405,83 @@
             if (keyDialog.open) keyDialog.close();
             keyAccept.disabled = true;
             if (keepAliveInterval) { clearInterval(keepAliveInterval); keepAliveInterval = null; }
-            if (e.detail.clean) {
-                setStatus(tr("Disconnected"), '#a0c4ff');
+            clearInterval(inactivityInterval);
+            inactivityInterval = null;
+            updateIdleCountdown();
+            if (disconnectedForInactivity) {
+                setStatus(tr("Web session expired due to inactivity. Reconnect to continue."), 'disconnected');
+                disconnectedForInactivity = false;
+            } else if (e.detail.clean) {
+                setStatus(tr("Disconnected"), 'disconnected');
             } else {
-                setStatus(tr("Connection lost. Reload to reconnect."), '#ff6b6b');
+                setStatus(tr("Connection lost. Reconnect to continue."), 'error');
             }
             rfb = null;
+            toggleToolPanel();
+            document.getElementById('btn-reconnect').hidden = false;
+            document.getElementById('btn-disconnect').hidden = true;
         }
 
         let credTypes = ['password'];
+        let credentialToSave = null;
+        const credentialForm = document.getElementById('password-box');
+        const saveCredentials = document.getElementById('save-credentials');
+        const supportsCredentialStorage = builtinHttps && window.isSecureContext &&
+            typeof window.PasswordCredential === 'function' && typeof navigator.credentials?.store === 'function';
+        document.getElementById('save-credentials-label').hidden = !supportsCredentialStorage;
+        const useSavedCredentials = document.getElementById('use-saved-credentials');
+        const credentialStatus = document.getElementById('credential-status');
+        useSavedCredentials.hidden = !supportsCredentialStorage || typeof navigator.credentials?.get !== 'function';
+
+        useSavedCredentials.onclick = async () => {
+            const connection = rfb;
+            useSavedCredentials.disabled = true;
+            credentialStatus.textContent = tr("Requesting saved credentials from the browser…");
+            credentialStatus.hidden = false;
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 12000);
+            try {
+                const saved = await navigator.credentials.get({ password: true, mediation: 'required', signal: controller.signal });
+                if (rfb !== connection || !document.getElementById('password-dialog').classList.contains('open')) return;
+                if (!saved || saved.type !== 'password') {
+                    credentialStatus.textContent = tr("The browser did not return credentials for this address. Check your password manager or sign in manually and choose to save them.");
+                    credentialStatus.hidden = false;
+                    return;
+                }
+                if (credTypes.includes('username')) document.getElementById('username-input').value = saved.id;
+                document.getElementById('password-input').value = saved.password;
+                credentialStatus.textContent = tr("Credentials filled in. Select Connect to continue.");
+                document.getElementById('password-ok').focus();
+            } catch {
+                if (rfb !== connection) return;
+                credentialStatus.textContent = tr("Could not retrieve credentials. Check whether they are saved for this address.");
+                credentialStatus.hidden = false;
+            } finally {
+                clearTimeout(timer);
+                useSavedCredentials.disabled = false;
+            }
+        };
+        if (!builtinHttps) {
+            document.getElementById('username-input').autocomplete = 'off';
+            document.getElementById('password-input').autocomplete = 'off';
+        }
+        function setCredentialDialog(open) {
+            document.getElementById('password-dialog').classList.toggle('open', open);
+            document.getElementById('toolbar').inert = open;
+            document.getElementById('screen-wrapper').inert = open;
+        }
         function onCredentials(e) {
             credTypes = e.detail.types || ['password'];
             const needUser = credTypes.includes('username');
-            document.getElementById('cred-title').textContent = needUser ? tr("Login Required") : tr("Password Required");
+            document.getElementById('cred-title').textContent = needUser ? tr("Sign in to the remote computer") : tr("Enter the connection password");
+            document.getElementById('login-target').textContent = target.host;
             const userInput = document.getElementById('username-input');
-            userInput.style.display = needUser ? 'block' : 'none';
-            document.getElementById('password-dialog').classList.add('open');
+            document.getElementById('username-field').hidden = !needUser;
+            userInput.disabled = !needUser;
+            userInput.required = needUser;
+            credentialStatus.hidden = true;
+            credentialToSave = null;
+            setCredentialDialog(true);
             if (needUser) userInput.focus();
             else document.getElementById('password-input').focus();
         }
@@ -1384,22 +1491,33 @@
         }
 
         // Credentials dialog
-        function submitPassword() {
-            const pw = document.getElementById('password-input').value;
-            const un = document.getElementById('username-input').value;
-            document.getElementById('password-dialog').classList.remove('open');
-            document.getElementById('password-input').value = '';
-            document.getElementById('username-input').value = '';
+        credentialForm.onsubmit = (event) => {
+            event.preventDefault();
             if (!rfb) return;
-            const creds = { password: pw };
-            if (credTypes.includes('username')) creds.username = un;
-            rfb.sendCredentials(creds);
-        }
-        document.getElementById('password-ok').onclick = submitPassword;
-        document.getElementById('password-input').onkeydown = e => { if (e.key === 'Enter') submitPassword(); };
+            const password = document.getElementById('password-input').value;
+            const username = document.getElementById('username-input').value;
+            const credentials = { password };
+            if (credTypes.includes('username')) credentials.username = username;
+            if (supportsCredentialStorage && saveCredentials.checked) {
+                try {
+                    credentialToSave = new PasswordCredential({ id: credentials.username || 'VNC', password });
+                } catch {
+                    credentialToSave = null;
+                }
+            }
+            setCredentialDialog(false);
+            credentialForm.reset();
+            rfb.sendCredentials(credentials);
+        };
 
         // Ctrl+Alt+Del
         document.getElementById('btn-cad').onclick = () => { if (rfb) rfb.sendCtrlAltDel(); };
+
+        document.getElementById('btn-reconnect').onclick = () => { if (!rfb) connect(); };
+        const toolbar = document.getElementById('toolbar');
+        new ResizeObserver(() => {
+            document.documentElement.style.setProperty('--toolbar-height', toolbar.offsetHeight + 'px');
+        }).observe(toolbar);
 
         // Disconnect
         document.getElementById('btn-disconnect').onclick = () => { if (rfb) rfb.disconnect(); };
@@ -1408,6 +1526,7 @@
         document.getElementById('btn-scale').onclick = function() {
             cssScaleActive = !cssScaleActive;
             this.classList.toggle('active', cssScaleActive);
+            this.setAttribute('aria-pressed', String(cssScaleActive));
             applyScale();
         };
 
@@ -1415,12 +1534,13 @@
         document.getElementById('btn-viewonly').onclick = function() {
             viewOnlyActive = !viewOnlyActive;
             this.classList.toggle('active', viewOnlyActive);
+            this.setAttribute('aria-pressed', String(viewOnlyActive));
             if (rfb) rfb.viewOnly = viewOnlyActive;
             sessionButton.disabled = viewOnlyActive || rfb?._rfbConnectionState !== 'connected';
             if (sessionButton.disabled && sessionDialog.open) sessionDialog.close();
             fileButton.disabled = !builtinHttps || viewOnlyActive || rfb?._rfbConnectionState !== 'connected';
             if (viewOnlyActive && transfer) {
-                finishTransfer(tr("Transfer canceled because the connection changed to view-only."));
+                finishTransfer(tr("Transfer canceled after switching to view-only mode."));
                 rfb.disconnect();
             }
         };
@@ -1436,26 +1556,25 @@
             }
         };
         document.addEventListener('fullscreenchange', () => {
-            document.getElementById('btn-fullscreen').classList.toggle('active', !!document.fullscreenElement);
+            const control = document.getElementById('btn-fullscreen');
+            control.classList.toggle('active', Boolean(document.fullscreenElement));
+            control.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
         });
 
-        // Clipboard panel
-        document.getElementById('btn-clipboard').onclick = function() {
-            document.getElementById('clipboard-panel').classList.toggle('open');
-            document.getElementById('keys-panel').classList.remove('open');
-            this.classList.toggle('active');
-        };
+        function toggleToolPanel(requested) {
+            for (const tool of ['keys', 'clipboard']) {
+                const panel = document.getElementById(tool + '-panel');
+                const open = tool === requested && !panel.classList.contains('open');
+                panel.classList.toggle('open', open);
+                document.getElementById('btn-' + tool).setAttribute('aria-expanded', String(open));
+            }
+        }
+        document.getElementById('btn-clipboard').onclick = () => toggleToolPanel('clipboard');
         document.getElementById('clipboard-send').onclick = () => {
             if (rfb) rfb.clipboardPasteFrom(document.getElementById('clipboard-text').value);
         };
 
-        // Keys panel
-        document.getElementById('btn-keys').onclick = function() {
-            document.getElementById('keys-panel').classList.toggle('open');
-            document.getElementById('clipboard-panel').classList.remove('open');
-            this.classList.toggle('active');
-            document.getElementById('btn-clipboard').classList.remove('active');
-        };
+        document.getElementById('btn-keys').onclick = () => toggleToolPanel('keys');
 
         document.querySelectorAll('.key-btn').forEach(btn => {
             btn.onclick = () => {
