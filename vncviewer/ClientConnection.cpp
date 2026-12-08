@@ -6138,8 +6138,18 @@ void* ClientConnection::run_undetached(void* arg) {
 			}
             else if (!(/*m_pFileTransfer->m_fFileTransferRunning || m_pTextChat->m_fTextChatRunning ||*/ m_bClosedByUser))
             {
-                throw WarningException(sz_L65);
-                g_ConnectionLossAlreadyReported = true;
+                // Throwing here escapes run_undetached and terminates the
+                // process (no outer catch in omni_thread_wrapper), so the
+                // viewer vanishes silently on any stream error that is not
+                // an exact EndOfStream/10054 match - e.g. the 10053 abort or
+                // decoder failures seen when a server drops again seconds
+                // after a reconnect. Report once instead and fall through to
+                // the shared close/reconnect tail below.
+                if (m_autoReconnect == 0 && !g_ConnectionLossAlreadyReported)
+                {
+                    WarningException(sz_L65).Report();
+                    g_ConnectionLossAlreadyReported = true;
+                }
             }
 			m_bKillThread = true;
 			PostMessage(m_hwndMain, WM_CLOSE, reconnectcounter, 1);
