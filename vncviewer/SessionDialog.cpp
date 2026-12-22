@@ -200,11 +200,17 @@ BOOL CALLBACK SessDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		helper::SafeSetWindowUserData(hwnd, lParam);
 		char cver[50]{};
 		wchar_t title[256]{};
-		wcscpy_s(title, _countof(title), L"UltraVNC Viewer -");
-		wchar_t wver[50]{};
-		MultiByteToWideChar(CP_ACP, 0, GetVersionFromResource(cver), -1, wver, _countof(wver));
-		wcscat_s(title, _countof(title), wver);
-		SetWindowText(hwnd, title);
+		GetWindowTextW(hwnd, title, _countof(title));
+		wchar_t* versionToken = wcsstr(title, L"(VERSION)");
+		if (versionToken) {
+			wchar_t version[50]{};
+			MultiByteToWideChar(CP_ACP, 0, GetVersionFromResource(cver), -1, version, _countof(version));
+			const wchar_t* versionText = version + wcsspn(version, L" ");
+			wchar_t caption[256]{};
+			swprintf_s(caption, L"%.*ls%ls%ls", static_cast<int>(versionToken - title),
+				title, versionText, versionToken + _countof(L"(VERSION)") - 1);
+			SetWindowTextW(hwnd, caption);
+		}
 	}
 	else
 		_this = (SessionDialog*)helper::SafeGetWindowUserData<SessionDialog>(hwnd);

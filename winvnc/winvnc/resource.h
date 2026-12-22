@@ -566,11 +566,46 @@
 
 // Next default values for new objects
 // 
+#define IDS_SETTINGS_SECURITY                32906
+#define IDS_SETTINGS_CONNECTION              32907
+#define IDS_SETTINGS_INPUT                   32908
+#define IDS_SETTINGS_MISC                    32909
+#define IDS_SETTINGS_NOTIFICATIONS           32910
+#define IDS_SETTINGS_NETWORK                 32911
+#define IDS_SETTINGS_RULES                   32912
+#define IDS_SETTINGS_CAPTURE                 32913
+#define IDS_SETTINGS_LOG                     32914
+#define IDS_SETTINGS_ADMIN                   32915
+#define IDS_SETTINGS_SERVICE                 32916
+#define IDS_SETTINGS_TITLE                   32917
+#define IDS_SETTINGS_CONFIG                  32918
+#define IDS_SETTINGS_SET                     32919
+#define IDS_SETTINGS_CHANGE                  32920
+#define IDS_SETTINGS_TLS                32921
+#define IDS_SETTINGS_NO_CERT                        32922
+#define IDS_SETTINGS_SELECT_CERT                    32923
+#define IDS_SETTINGS_CERT_FAILED                    32924
+#define IDS_SETTINGS_SERVER                         32925
+#define IDS_SETTINGS_NO_TOKEN_PATH                  32926
+#define IDS_SETTINGS_TOKEN_MANAGER                  32927
+#define IDS_SETTINGS_TOKEN_ABSOLUTE                 32928
+#define IDS_SETTINGS_TOKEN_LOAD_FAILED              32929
+#define IDS_SETTINGS_TOKEN_NO_UI                    32930
+#define IDS_SETTINGS_BLANK_WIN10                    32931
+#define IDS_SETTINGS_BLANK_WIN8                     32932
+#define IDS_SETTINGS_DDENGINE_RESTART               32933
+#define IDS_SETTINGS_RULE_ACCEPT                    32934
+#define IDS_SETTINGS_RULE_QUERY                     32935
+#define IDS_SETTINGS_RULE_REJECT                    32936
+#define IDS_SETTINGS_SERVICE_MISSING                32937
+#define IDS_SETTINGS_SERVICE_RUNNING                32938
+#define IDS_SETTINGS_SERVICE_STOPPED                32939
+
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        213
-#define _APS_NEXT_COMMAND_VALUE         32906
+#define _APS_NEXT_COMMAND_VALUE         32940
 #define _APS_NEXT_CONTROL_VALUE         1391
 #define _APS_NEXT_SYMED_VALUE           101
 #endif

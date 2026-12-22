@@ -246,21 +246,24 @@ vncAbout::DialogProc(HWND hwnd,
 
 			_this->m_dlgvisible = TRUE;
             char version[50]{};
-			char title[256]{};
-			strcpy_s(title, "UltraVNC Server -");
-			strcat_s(title, GetVersionFromResource(version));
-#ifndef _X64
-            strcat_s(title, " - x86");
+            wchar_t product[64] = L"UltraVNC Server";
+            if (!LoadStringW(hInstResDLL, IDS_SETTINGS_SERVER, product, _countof(product)))
+                wcscpy_s(product, L"UltraVNC Server");
+#ifdef _X64
+            const wchar_t* architecture = L"x64";
 #else
-            strcat_s(title, " - x64");
+            const wchar_t* architecture = L"x86";
 #endif
-			SetDlgItemText(hwnd, IDC_VERSION, title);
+            wchar_t title[256]{};
+            swprintf_s(title, L"%ls -%hs - %ls", product, GetVersionFromResource(version), architecture);
+            SetDlgItemTextW(hwnd, IDC_VERSION, title);
 
-            const long lszConfigFileSize = 256;
-            char szConfigFile[lszConfigFileSize];
-
-            _snprintf_s(szConfigFile, lszConfigFileSize - 1, "Config file: %ls", configFile);
-            SetDlgItemText(hwnd, IDC_CONFIG_FILE, szConfigFile);
+            wchar_t configLabel[64]{};
+            if (!LoadStringW(hInstResDLL, IDS_SETTINGS_CONFIG, configLabel, _countof(configLabel)))
+                wcscpy_s(configLabel, L"Config file");
+            wchar_t configText[384]{};
+            swprintf_s(configText, L"%ls: %hs", configLabel, configFile);
+            SetDlgItemTextW(hwnd, IDC_CONFIG_FILE, configText);
 			return TRUE;
 		}
 
