@@ -1078,20 +1078,28 @@ vncServer::UpdateClipTextEx(HWND hwndOwner, vncClient* excludeClient)
 	bool loaded = clipboardData.Load(hwndOwner);
 	bool extendedLoaded = extendedData.Load(hwndOwner, true);
 	if (loaded || extendedLoaded) {
-		vncClientList::iterator i;
-		omni_mutex_lock l(m_clientsLock, 48);
-		// Post this update to all the connected clients
-		for (i = m_authClients.begin(); i != m_authClients.end(); i++) {
-			// Post the update
-			vncClient* client = GetClient(*i);
-			if (client != excludeClient) {
-				if (client->SupportsExtendedClipboard()) {
-					if (extendedLoaded)
-						client->UpdateClipTextEx(extendedData);
-				} else if (loaded) {
-					client->UpdateClipTextEx(clipboardData);
+		auto notifyClients = [&]() {
+			vncClientList::iterator i;
+			omni_mutex_lock l(m_clientsLock, 48);
+			// Post this update to all the connected clients
+			for (i = m_authClients.begin(); i != m_authClients.end(); i++) {
+				// Post the update
+				vncClient* client = GetClient(*i);
+				if (client != excludeClient) {
+					if (client->SupportsExtendedClipboard()) {
+						if (extendedLoaded)
+							client->UpdateClipTextEx(extendedData);
+					} else if (loaded) {
+						client->UpdateClipTextEx(clipboardData);
+					}
 				}
 			}
+		};
+		if (excludeClient != NULL) {
+			omni_mutex_lock ul(excludeClient->GetUpdateLock(), 48);
+			notifyClients();
+		} else {
+			notifyClients();
 		}
 	}
 }
