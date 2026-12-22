@@ -1,149 +1,227 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <title>UltraVNC WebViewer</title>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <style>
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-        html { height: 100%; background: #1a1a2e; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; background: #1a1a2e; }
-
-        #toolbar {
-            display: flex; align-items: center; gap: 4px;
-            background: linear-gradient(135deg, #16213e 0%, #0f3460 100%);
-            color: #e0e0e0; padding: 4px 8px;
-            border-bottom: 1px solid #e94560;
-            height: 36px;
+        :root {
+            color-scheme: dark;
+            --ink: #eef5fb;
+            --muted: #afc1ce;
+            --line: #3b5260;
+            --shell: #12212a;
+            --surface: #1a2e39;
+            --input: #0f1c25;
+            --hover: #284550;
+            --accent: #9ee2d2;
+            --accent-ink: #102722;
+            --focus: #c5fff2;
+            --toolbar-height: 80px;
+            font: 14px/1.5 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+            color: var(--ink);
+            background: var(--input);
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; margin: 0; overflow: hidden; }
+        h1, h2, h3, p, fieldset { margin: 0; }
+        button, input, select, textarea { font: inherit; }
+        button {
+            border: 1px solid var(--line); border-radius: 7px; padding: .4rem .65rem; min-height: 34px;
+            background: var(--surface); color: var(--ink); cursor: pointer;
+        }
+        button:hover:not(:disabled) { background: var(--hover); border-color: #7395a0; }
+        button:disabled { cursor: default; color: #91a6b3; background: #1a2b34; border-color: #314651; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        input, select, textarea { accent-color: var(--accent); }
+        input:not([type=checkbox], [type=radio]), select, textarea {
+            color: var(--ink); background: var(--input); border: 1px solid #587483;
+            border-radius: 7px; padding: .55rem .65rem; min-width: 0;
+        }
+        input::placeholder, textarea::placeholder { color: #a9bbc6; opacity: 1; }
+        textarea { resize: vertical; }
+        .primary-action {
+            background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650;
+        }
+        .primary-action:hover:not(:disabled) { background: #c6f5ea; color: var(--accent-ink); border-color: #c6f5ea; }
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+            clip-path: inset(50%); white-space: nowrap; border: 0;
         }
 
-        #status {
-            flex: 1; text-align: center; font-size: 12px; font-weight: 500;
-            color: #a0c4ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        #toolbar { position: relative; z-index: 100; background: var(--shell); border-bottom: 1px solid var(--line); }
+        .toolbar-header { display: flex; align-items: center; gap: .85rem; min-height: 49px; padding: .4rem .9rem; }
+        .brand { font-size: 1.05rem; white-space: nowrap; font-weight: 700; }
+        #status { min-width: 0; flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #status[data-state=connected] { color: var(--accent); }
+        #status[data-state=error] { color: #ffc3b1; }
+        .toolbar-tools {
+            display: flex; align-items: center; gap: .45rem; overflow: auto;
+            padding: .3rem .9rem .55rem; scrollbar-width: thin;
         }
+        .tool-group { display: flex; gap: .35rem; align-items: center; flex: none; }
+        .tool-group + .tool-group { border-left: 1px solid var(--line); padding-left: .5rem; }
+        .tb-btn { white-space: nowrap; padding: .3rem .58rem; }
+        .tb-btn.active, .tb-btn[aria-expanded=true] { background: #214742; border-color: #678f85; color: #c9faee; }
+        #btn-disconnect { border-color: #8e665e; color: #ffddd2; }
+        #btn-reconnect, #idle-countdown { white-space: nowrap; }
+        #idle-countdown { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+        #idle-timeout { min-height: 34px; padding: .3rem .5rem; }
+        .header-actions { display: flex; flex: none; gap: .35rem; }
+        #monitor-btns { gap: .35rem; align-items: center; }
+        .tb-sep { width: 1px; height: 22px; background: var(--line); }
+        #screen-wrapper { min-width: 0; min-height: 0; overflow: hidden; position: relative; display: flex; background: #091319; }
+        #screen { display: contents; }
+        #screen canvas { display: block; flex-shrink: 0; }
+        #remote-pointer { position: fixed; pointer-events: none; z-index: 8; image-rendering: pixelated; }
 
-        .tb-btn {
-            background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
-            color: #e0e0e0; padding: 3px 10px; border-radius: 4px;
-            cursor: pointer; font-size: 11px; font-weight: 600; white-space: nowrap;
-            transition: background 0.15s, border-color 0.15s;
+        .floating-panel {
+            display: none; position: fixed; top: calc(var(--toolbar-height) + 8px);
+            right: 10px; z-index: 200; width: min(24rem, calc(100% - 20px));
+            border: 1px solid var(--line); border-radius: 10px; padding: .9rem;
+            background: var(--shell); box-shadow: 0 10px 24px #0006;
         }
-        .tb-btn:hover { background: rgba(233,69,96,0.3); border-color: #e94560; }
-        .tb-btn:active { background: rgba(233,69,96,0.5); }
-        .tb-btn.active { background: rgba(233,69,96,0.25); border-color: #e94560; color: #ff8fa3; }
+        .floating-panel.open { display: block; }
+        .floating-panel h2 { font-size: 1rem; margin-bottom: .5rem; }
+        #clipboard-text { width: 100%; min-height: 6rem; margin: .4rem 0 .6rem; }
+        #clipboard-send { display: block; margin-left: auto; }
+        .keys-grid { display: flex; flex-wrap: wrap; gap: .35rem; }
+        .key-btn { min-height: 32px; }
 
-        .tb-sep { width: 1px; background: rgba(255,255,255,0.15); height: 20px; margin: 0 2px; flex-shrink: 0; }
-
-        body { margin: 0; overflow: hidden; }
-
-        #toolbar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 100; }
-
-        #screen-wrapper {
-            position: fixed; top: 36px; left: 0; right: 0; bottom: 0;
-            overflow: hidden;
-            display: flex;
-            align-items: flex-start;
-            justify-content: flex-start;
-            background: #1a1a2e;
-        }
-        #screen {
-            display: contents;
-        }
-        #screen canvas {
-            display: block;
-            max-width: 100%;
-            max-height: 100%;
-        }
-
-        /* Clipboard panel */
-        #clipboard-panel {
-            display: none; position: fixed; top: 40px; right: 8px;
-            background: #16213e; border: 1px solid #e94560; border-radius: 6px;
-            padding: 8px; z-index: 200; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
-            width: 300px;
-        }
-        #clipboard-panel.open { display: block; }
-        #clipboard-panel label { color: #a0c4ff; font-size: 11px; display: block; margin-bottom: 4px; }
-        #clipboard-text {
-            width: 100%; height: 80px; background: #0f3460; color: #e0e0e0;
-            border: 1px solid rgba(255,255,255,0.2); border-radius: 4px;
-            padding: 4px; font-size: 12px; resize: vertical;
-        }
-        #clipboard-send {
-            margin-top: 6px; width: 100%; padding: 4px;
-            background: #e94560; color: white; border: none; border-radius: 4px;
-            cursor: pointer; font-size: 12px; font-weight: 600;
-        }
-        #clipboard-send:hover { background: #c73652; }
-
-        /* Keys panel */
-        #keys-panel {
-            display: none; position: fixed; top: 40px; left: 50%; transform: translateX(-50%);
-            background: #16213e; border: 1px solid #e94560; border-radius: 6px;
-            padding: 8px 12px; z-index: 200; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
-        }
-        #keys-panel.open { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-        .key-btn {
-            background: #0f3460; border: 1px solid rgba(255,255,255,0.2);
-            color: #e0e0e0; padding: 4px 10px; border-radius: 4px;
-            cursor: pointer; font-size: 11px; font-weight: 600;
-        }
-        .key-btn:hover { background: #e94560; border-color: #e94560; }
-
-        /* Password dialog */
         #password-dialog {
-            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
-            z-index: 300; align-items: center; justify-content: center;
+            position: fixed; inset: 0; z-index: 300; display: none; justify-content: center; align-items: center;
+            background: #081318d9; padding: 1rem; overflow: auto;
         }
         #password-dialog.open { display: flex; }
-        #password-box {
-            background: #16213e; border: 1px solid #e94560; border-radius: 8px;
-            padding: 20px; width: 280px; text-align: center;
+        #password-box, dialog {
+            border: 1px solid var(--line); border-radius: 12px; background: var(--shell); color: var(--ink);
         }
-        #password-box h3 { color: #a0c4ff; margin-bottom: 12px; font-size: 14px; }
-        #password-input {
-            width: 100%; padding: 6px; background: #0f3460; color: #e0e0e0;
-            border: 1px solid rgba(255,255,255,0.2); border-radius: 4px;
-            font-size: 13px; margin-bottom: 10px;
+        #password-box { width: min(100%, 26rem); max-height: 100%; overflow: auto; padding: clamp(1rem, 5vw, 1.5rem); }
+        #password-box h1, dialog h2 { font-size: 1.3rem; line-height: 1.3; }
+        #login-target { margin: .35rem 0 1.15rem; color: var(--muted); overflow-wrap: anywhere; }
+        .credential-field { display: grid; gap: .35rem; margin-bottom: .8rem; }
+        .credential-field label { font-weight: 600; }
+        #save-credentials-label { display: flex; align-items: center; gap: .55rem; margin: .95rem 0; color: var(--ink); }
+        #save-credentials { margin: 0; inline-size: 1rem; block-size: 1rem; flex: none; }
+        #use-saved-credentials { width: 100%; margin-bottom: .4rem; }
+        #credential-status { margin-bottom: .55rem; color: var(--muted); }
+        #password-ok { min-height: 42px; width: 100%; margin-top: .3rem; }
+
+        dialog { width: min(28rem, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 1.15rem; }
+        dialog::backdrop { background: #081318c9; }
+        .dialog-copy, #session-steps { color: var(--muted); margin: .7rem 0 1rem; }
+        .dialog-actions, .session-actions { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; }
+        #server-key-fingerprint {
+            display: block; overflow-wrap: anywhere; background: var(--input);
+            border: 1px solid var(--line); border-radius: 7px; padding: .75rem; margin-bottom: 1rem;
+            color: var(--accent); font-size: .9rem;
         }
-        #password-ok {
-            width: 100%; padding: 6px; background: #e94560; color: white;
-            border: none; border-radius: 4px; cursor: pointer; font-weight: 600;
+        #session-dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin-top: .9rem; padding: .7rem; }
+        #session-dialog legend { padding-inline: .35rem; color: var(--muted); }
+        #session-dialog label { display: flex; gap: .5rem; padding: .3rem; align-items: center; }
+        #session-dialog input { margin: 0; }
+
+        #file-dialog { position: fixed; inset: 0; margin: auto; width: min(46rem, calc(100% - 24px)); padding: 0; }
+        #file-dialog.is-positioned { right: auto; bottom: auto; margin: 0; }
+        #file-dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
+        .file-heading, .file-footer { display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+            padding: .75rem 1rem; flex: none; }
+        .file-heading { border-bottom: 1px solid var(--line); cursor: move; touch-action: none; user-select: none; }
+        .file-footer { border-top: 1px solid var(--line); background: var(--shell); }
+        .file-footer > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .35rem; }
+        .file-limit { color: var(--muted); font-size: .9rem; }
+        .file-body { min-height: 0; padding: .9rem 1rem; overflow: auto; }
+        .file-body > label { display: block; }
+        .file-modes { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; padding: .25rem;
+            margin-bottom: .8rem; border: 1px solid var(--line); border-radius: 8px; }
+        .file-modes label { display: flex; align-items: center; gap: .5rem; padding: .45rem; border-radius: 5px; cursor: pointer; }
+        .file-modes label:has(input:checked) { background: #214742; color: #c9faee; }
+        .file-modes input, #file-overwrite { margin: 0; }
+        #file-browser { margin-bottom: .85rem; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+        .file-location, .file-search { display: flex; align-items: center; gap: .45rem; padding: .45rem .6rem; flex-wrap: wrap; }
+        .file-location + .file-location, .file-search { padding-top: 0; }
+        #file-folder, #file-search { flex: 1 1 8rem; }
+        #file-list { list-style: none; margin: 0; padding: 0; max-height: min(27vh, 15rem); overflow: auto; }
+        .file-list-head, #file-list button { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 5rem;
+            gap: .45rem; text-align: left; align-items: center; padding: .35rem .65rem; }
+        .file-list-head { background: var(--surface); color: var(--muted); }
+        .file-list-head span:last-child, #file-list button span:last-child { text-align: right; }
+        #file-list button { border: 0; border-radius: 0; background: transparent; }
+        #file-list button[aria-current=true] { background: #214742; color: #c9faee; }
+        #file-list button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #file-list-empty { color: var(--muted); margin: .5rem .65rem; }
+        #file-path, #file-local { width: 100%; margin: .3rem 0 .65rem; }
+        #file-local::file-selector-button { font: inherit; margin-right: .5rem; }
+        #file-overwrite-box label { display: flex; align-items: baseline; gap: .5rem; margin-bottom: .5rem; }
+        #file-progress { width: 100%; height: .65rem; }
+        #file-counter, #file-status { margin-top: .3rem; color: var(--muted); overflow-wrap: anywhere; }
+        #file-counter { font-variant-numeric: tabular-nums; }
+        .file-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        @media (max-width: 520px) {
+            .toolbar-header { gap: .5rem; padding-inline: .55rem; }
+            .toolbar-tools { padding-inline: .55rem; }
+            .file-heading, .file-footer, .file-body { padding-inline: .7rem; }
+            .file-location, .file-search { padding-inline: .45rem; }
+            .file-location label[for=file-drive] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
         }
-        #password-ok:hover { background: #c73652; }
     </style>
 </head>
 <body>
-    <div id="toolbar">
-        <button class="tb-btn" id="btn-cad" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
-        <div class="tb-sep"></div>
-        <button class="tb-btn" id="btn-keys" title="Extra keys panel">Keys</button>
-        <button class="tb-btn" id="btn-clipboard" title="Clipboard">Clipboard</button>
-        <div class="tb-sep"></div>
-        <div id="monitor-sep" class="tb-sep" style="display:none;"></div>
-        <div id="monitor-btns" style="display:none; gap:2px; align-items:center;"></div>
-        <div id="monitor-sep2" class="tb-sep" style="display:none;"></div>
-        <button class="tb-btn active" id="btn-scale" title="Fit remote desktop to window">Fit Screen</button>
-        <button class="tb-btn" id="btn-viewonly" title="Toggle view-only mode">View Only</button>
-        <button class="tb-btn" id="btn-fullscreen" title="Toggle fullscreen">Fullscreen</button>
-        <div class="tb-sep"></div>
-        <div id="status">Connecting...</div>
-        <div class="tb-sep"></div>
-        <button class="tb-btn" id="btn-disconnect" title="Disconnect">Disconnect</button>
-    </div>
+    <header id="toolbar">
+        <div class="toolbar-header">
+            <span class="brand">UltraVNC</span>
+            <span id="status" role="status" data-state="connecting">Connecting…</span>
+            <span id="idle-countdown" hidden></span>
+            <div class="header-actions">
+                <button id="btn-reconnect" class="tb-btn" hidden>Reconnect</button>
+                <button id="btn-disconnect" class="tb-btn">Disconnect</button>
+            </div>
+        </div>
+        <nav class="toolbar-tools" aria-label="Remote desktop tools">
+            <div class="tool-group">
+                <button id="btn-file" class="tb-btn" disabled>File Transfer</button>
+                <button id="btn-clipboard" class="tb-btn" aria-controls="clipboard-panel" aria-expanded="false">Clipboard</button>
+                <button id="btn-keys" class="tb-btn" aria-controls="keys-panel" aria-expanded="false">Keys</button>
+                <button id="btn-cad" class="tb-btn" title="Send to the remote computer">Ctrl+Alt+Del</button>
+            </div>
+            <div class="tool-group">
+                <div id="monitor-sep" class="tb-sep" style="display:none"></div>
+                <div id="monitor-btns" style="display:none"></div>
+                <div id="monitor-sep2" class="tb-sep" style="display:none"></div>
+                <button id="btn-scale" class="tb-btn active" aria-pressed="true">Fit to window</button>
+                <button id="btn-viewonly" class="tb-btn" aria-pressed="false">View only</button>
+                <button id="btn-fullscreen" class="tb-btn" aria-pressed="false">Fullscreen</button>
+            </div>
+            <div class="tool-group">
+                <button id="btn-session" class="tb-btn" disabled>Session actions</button>
+                <label class="sr-only" for="idle-timeout">Web idle timeout</label>
+                <select id="idle-timeout" title="Web idle timeout for this browser">
+                    <option value="0">Web idle: no timeout</option>
+                    <option value="15">Web idle: 15 minutes</option>
+                    <option value="30">Web idle: 30 minutes</option>
+                    <option value="60">Web idle: 1 hour</option>
+                    <option value="120">Web idle: 2 hours</option>
+                </select>
+            </div>
+        </nav>
+    </header>
+
 
     <div id="screen-wrapper"><div id="screen"></div></div>
 
     <!-- Clipboard panel -->
-    <div id="clipboard-panel">
-        <label>Clipboard (send to remote):</label>
-        <textarea id="clipboard-text" placeholder="Type or paste text here..."></textarea>
-        <button id="clipboard-send">Send to Remote</button>
+    <div id="clipboard-panel" class="floating-panel" aria-labelledby="clipboard-title">
+        <h2 id="clipboard-title">Clipboard</h2>
+        <label for="clipboard-text">Text to send to the remote computer</label>
+        <textarea id="clipboard-text" placeholder="Type or paste text"></textarea>
+        <button id="clipboard-send" class="primary-action">Send text</button>
     </div>
 
-    <!-- Extra keys panel -->
-    <div id="keys-panel">
+
+    <div id="keys-panel" class="floating-panel" aria-labelledby="keys-title">
+        <h2 id="keys-title">Send special keys</h2>
+        <div class="keys-grid">
         <button class="key-btn" data-key="Escape" data-keysym="0xFF1B">Esc</button>
         <button class="key-btn" data-key="Tab" data-keysym="0xFF09">Tab</button>
         <button class="key-btn" data-key="ctrl">Ctrl</button>
@@ -157,20 +235,263 @@
         <button class="key-btn" data-key="F5" data-keysym="0xFFC2">F5</button>
         <button class="key-btn" data-key="F11" data-keysym="0xFFC8">F11</button>
         <button class="key-btn" data-key="F12" data-keysym="0xFFC9">F12</button>
-    </div>
-
-    <!-- Credentials dialog -->
-    <div id="password-dialog">
-        <div id="password-box">
-            <h3 id="cred-title">Password Required</h3>
-            <input id="username-input" type="text" placeholder="Username" style="display:none;width:100%;padding:6px;background:#0f3460;color:#e0e0e0;border:1px solid rgba(255,255,255,0.2);border-radius:4px;font-size:13px;margin-bottom:6px;box-sizing:border-box;">
-            <input id="password-input" type="password" placeholder="Password">
-            <button id="password-ok">Connect</button>
         </div>
     </div>
 
+    <!-- Credentials dialog -->
+    <div id="password-dialog" role="dialog" aria-modal="true" aria-labelledby="cred-title">
+        <form id="password-box" method="post" aria-labelledby="cred-title">
+            <h1 id="cred-title">Connect to the remote computer</h1>
+            <p id="login-target"></p>
+            <div class="credential-field" id="username-field" hidden>
+                <label for="username-input">Username</label>
+                <input id="username-input" name="username" type="text" autocomplete="username"
+                       autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="credential-field">
+                <label for="password-input">Password</label>
+                <input id="password-input" name="password" type="password" autocomplete="current-password" required>
+            </div>
+            <label id="save-credentials-label" hidden>
+                <input id="save-credentials" type="checkbox"> Let the browser remember credentials
+            </label>
+            <button id="use-saved-credentials" type="button" hidden>Use saved credentials</button>
+            <p id="credential-status" role="status" hidden></p>
+            <button id="password-ok" class="primary-action" type="submit">Connect</button>
+        </form>
+    </div>
+
+
+    <canvas id="remote-pointer" hidden aria-hidden="true"></canvas>
+
+    <dialog id="session-dialog" aria-labelledby="session-title">
+        <form method="dialog">
+            <h2 id="session-title">Sign out or restart</h2>
+            <fieldset>
+                <legend>Choose an action</legend>
+                <label><input type="radio" name="session-action" value="signout" checked> Sign out the remote user</label>
+                <label><input type="radio" name="session-action" value="restart"> Restart the remote computer</label>
+            </fieldset>
+            <p id="session-steps" aria-live="polite"></p>
+            <div class="session-actions">
+                <button value="cancel">Cancel</button>
+                <button id="session-open" class="primary-action" type="button">Open Windows Security screen</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="file-dialog" aria-labelledby="file-title">
+        <form id="file-form">
+            <header class="file-heading">
+                <h2 id="file-title">File Transfer</h2>
+                <button id="file-close" type="button">Close</button>
+            </header>
+            <div class="file-body">
+                <fieldset id="file-modes" class="file-modes" aria-label="Transfer direction">
+                    <label><input type="radio" name="file-mode" value="download" checked> Download from remote</label>
+                    <label><input type="radio" name="file-mode" value="upload"> Upload to remote</label>
+                </fieldset>
+                <section id="file-browser" aria-label="Remote file browser">
+                    <div class="file-location">
+                        <label for="file-drive">Remote drive</label>
+                        <select id="file-drive"><option value="">Select a drive</option></select>
+                        <button id="file-drives" type="button">Load drives</button>
+                        <button id="file-parent" type="button" disabled>Up one level</button>
+                    </div>
+                    <div class="file-location">
+                        <label for="file-folder" class="file-sr-only">Remote folder path</label>
+                        <input id="file-folder" placeholder="Enter a folder path">
+                        <button id="file-open-folder" type="button">Open</button>
+                    </div>
+                    <label class="file-search" for="file-search">Filter by name
+                        <input id="file-search" type="search" placeholder="Enter part of a name">
+                    </label>
+                    <div class="file-list-head"><span>Remote items</span><span>Size</span></div>
+                    <ul id="file-list" aria-label="Remote folders and files"></ul>
+                    <p id="file-list-empty">Choose a remote drive or enter a folder path.</p>
+                </section>
+
+                <div id="file-local-box" hidden>
+                    <label for="file-local">Local files</label>
+                    <input id="file-local" type="file" multiple disabled>
+                </div>
+                <label id="file-path-label" for="file-path">Remote file path</label>
+                <input id="file-path" placeholder="C:\Users\Public\example.txt" required spellcheck="false">
+                <div id="file-overwrite-box" hidden>
+                    <label><input id="file-overwrite" type="checkbox" disabled> Allow overwriting matching files on the remote computer</label>
+                </div>
+                <progress id="file-progress" max="1" value="0" aria-label="File transfer progress" hidden></progress>
+                <p id="file-counter" hidden></p>
+                <p id="file-status" role="status"></p>
+            </div>
+            <footer class="file-footer">
+                <span class="file-limit">Up to 3 GiB per file</span>
+                <div>
+                    <button id="file-cancel" type="button" hidden>Cancel transfer</button>
+                    <button id="file-submit" class="primary-action">Download file</button>
+                </div>
+            </footer>
+        </form>
+    </dialog>
+
+
+    <dialog id="server-key-dialog" aria-labelledby="server-key-title">
+        <h2 id="server-key-title">Verify the remote computer</h2>
+        <p class="dialog-copy">Compare this SHA-256 fingerprint with the one provided by your administrator before continuing.</p>
+        <code id="server-key-fingerprint"></code>
+        <div class="dialog-actions">
+            <button id="server-key-cancel">Cancel</button>
+            <button id="server-key-accept" class="primary-action" disabled>Matches, continue</button>
+        </div>
+    </dialog>
+
     <script type="module">
         import RFB from './core/rfb.js';
+
+        const traditionalChinese = {
+            " file(s).": " 個檔案。",
+            ": ": " 個檔案：",
+            "UltraVNC WebViewer": "UltraVNC 網頁檢視器",
+            "Up one level": "上一層",
+            "Upload interrupted. Reconnect and try again.": "上傳中斷。請重新連線後再試。",
+            "Upload to remote": "上傳到遠端",
+            "Upload files": "上傳檔案",
+            "Download file": "下載檔案",
+            "Disconnect": "中斷連線",
+            "The server canceled the file transfer.": "伺服器已取消檔案傳送。",
+            "The server cannot write the file. Check the path and permissions.": "伺服器無法寫入檔案，請確認路徑及權限。",
+            "The server cannot open the file. Check the path and permissions.": "伺服器無法開啟檔案，請確認路徑及權限。",
+            "Use saved credentials": "使用已儲存的帳密",
+            "Username": "使用者名稱",
+            "Send to the remote computer": "傳送到遠端電腦",
+            "Send text": "傳送文字",
+            "Transfer direction": "傳送方向",
+            "Send special keys": "傳送特殊按鍵",
+            "View only": "僅供檢視",
+            "Allow overwriting matching files on the remote computer": "允許覆蓋遠端的同名檔案",
+            "Save the remote user's work. On the Windows Security screen, select Sign out.": "先儲存遠端使用者的工作。開啟 Windows 安全性畫面後，選「登出」。",
+            "Save your work on the remote computer. On the Windows Security screen, select the power icon and then Restart.": "先儲存遠端電腦上的工作。開啟 Windows 安全性畫面後，按右下角的電源圖示，再選「重新啟動」。",
+            "Fullscreen": "全螢幕",
+            "Clipboard": "剪貼簿",
+            "Cancel": "取消",
+            "Cancel transfer": "取消傳送",
+            "Up to 3 GiB per file": "單檔上限 3 GiB",
+            "Size": "大小",
+            "Password": "密碼",
+            "Transfer canceled because writing or verification could not keep up. Reconnect and try again.": "寫入或核對速度跟不上遠端傳送，已取消。請重新連線後再試。",
+            "Uploaded and verified ": "已上傳並核對 ",
+            "Disconnected": "已中斷連線",
+            "Verification canceled. The file was sent.": "已停止核對，檔案已傳送。",
+            "Saved ": "已儲存 ",
+            "Transfer canceled after switching to view-only mode.": "已切換成僅供檢視，檔案傳送已取消。",
+            "Transfer canceled.": "已取消傳送。",
+            "Save location selection canceled.": "已取消選擇儲存位置。",
+            "Connected, but the browser could not save the credentials": "已連線，但瀏覽器未能儲存帳密",
+            "Connected: ": "已連線：",
+            "Credentials filled in. Select Connect to continue.": "帳密已帶入，請按連線。",
+            "Download from remote": "從遠端下載",
+            "No matching items.": "找不到符合的項目。",
+            "Unexpected file transfer data. Reconnect and try again.": "收到無法處理的檔案資料。請重新連線後再試。",
+            "Local files": "本機檔案",
+            "File Transfer": "檔案傳送",
+            "File transfer message exceeds the size limit": "檔案傳送訊息超過大小限制",
+            "File transfer progress": "檔案傳送進度",
+            "Download complete. Check your browser’s downloads.": "檔案已下載，可在瀏覽器的下載清單中查看。",
+            "File sent, but the remote copy could not be verified.": "檔案已傳送，但無法核對遠端檔案。",
+            "The file exceeds the limit or the connection is now view-only.": "檔案超過下載上限，或連線已切換成唯讀。",
+            "Uploading…": "正在上傳檔案…",
+            "Downloading…": "正在下載檔案…",
+            "Requesting saved credentials from the browser…": "正在向瀏覽器取用帳密…",
+            "Verifying the remote file…": "正在核對遠端檔案…",
+            "Checking transfer permissions…": "正在確認傳檔權限…",
+            "Reading the remote location…": "正在讀取遠端位置…",
+            "Connecting…": "正在連線…",
+            "The browser did not return credentials for this address. Check your password manager or sign in manually and choose to save them.": "瀏覽器未提供這個網址的帳密。請在密碼管理員確認是否已儲存，或先手動登入並勾選記住帳密。",
+            "Could not retrieve credentials. Check whether they are saved for this address.": "瀏覽器無法讀取帳密。請確認這個網址的帳密是否已儲存。",
+            "Cannot save the file. Check disk space and permissions.": "無法儲存檔案，請確認磁碟空間與權限。",
+            "Cannot write or verify the file. Check disk space and permissions.": "無法寫入或核對檔案。請確認磁碟空間與權限。",
+            "Cannot verify the remote computer": "無法確認遠端電腦身分",
+            "Cannot open the save location. If the browser reports a certificate error, configure a trusted HTTPS certificate.": "無法開啟儲存位置。若瀏覽器顯示憑證錯誤，請先設定受信任的 HTTPS 憑證。",
+            "Cannot open this folder. Check the path and permissions.": "無法開啟這個資料夾，請確認路徑與權限。",
+            "Keys": "特殊按鍵",
+            "Sign in to the remote computer": "登入遠端電腦",
+            "Sign out or restart": "登出或重新啟動",
+            "Session actions": "登出與重啟",
+            "Sign out the remote user": "登出遠端使用者",
+            "Matches, continue": "相符，繼續",
+            "Verify the remote computer": "確認遠端電腦身分",
+            "File ": "第 ",
+            "Filter by name": "篩選檔名",
+            "Web session expired due to inactivity. Reconnect to continue.": "網頁閒置時間已到，請重新連線",
+            "Web idle timeout": "網頁閒置逾時",
+            "Web idle timeout for this browser": "網頁閒置逾時，僅套用到這個瀏覽器",
+            "Web idle: 1 hour": "網頁閒置：1 小時",
+            "Web idle: 15 minutes": "網頁閒置：15 分鐘",
+            "Web idle: 2 hours": "網頁閒置：2 小時",
+            "Web idle: 30 minutes": "網頁閒置：30 分鐘",
+            "Web idle: no timeout": "網頁閒置：不斷線",
+            "Fit to window": "縮放至視窗",
+            "Monitor ": "螢幕 ",
+            "Text to send to the remote computer": "要傳到遠端的文字",
+            "Compare this SHA-256 fingerprint with the one provided by your administrator before continuing.": "請和管理員提供的 SHA-256 指紋比對。相符後再繼續登入。",
+            "Enter a full Windows folder path.": "請輸入完整的 Windows 資料夾路徑。",
+            "Enter a full Windows path including the filename.": "請輸入完整的 Windows 路徑，包含檔名。",
+            "Enter a valid remote destination folder path.": "請輸入有效的遠端儲存資料夾路徑。",
+            "Choose files up to 3 GiB each and confirm whether matching files may be overwritten.": "請選擇單檔不超過 3 GiB 的檔案，並確認是否允許覆蓋同名檔案。",
+            "Select a drive to browse.": "請選擇要瀏覽的磁碟。",
+            "Choose a remote drive or enter a folder path.": "請選擇遠端磁碟，或輸入資料夾路徑。",
+            "Let the browser remember credentials": "讓瀏覽器記住帳密",
+            "Folder": "資料夾",
+            "Showing the first 2,000 items in this folder.": "資料夾項目過多，已顯示前 2,000 項。",
+            "Load drives": "載入磁碟",
+            "Type or paste text": "輸入或貼上文字",
+            "Enter a folder path": "輸入資料夾路徑",
+            "Enter the connection password": "輸入連線密碼",
+            "Enter part of a name": "輸入部分名稱",
+            "Direct downloads in this browser are limited to 32 MiB. Use Chrome or Edge with file picker support.": "這個瀏覽器只能直接下載 32 MiB。請使用支援儲存視窗的 Chrome 或 Edge。",
+            "This folder is empty.": "這個資料夾沒有可顯示的項目。",
+            "This connection does not have file transfer permission.": "這個連線沒有傳檔權限。",
+            "Connect": "連線",
+            "Connection lost. Reconnect to continue.": "連線中斷，請重新連線",
+            "Connect to the remote computer": "連線到遠端電腦",
+            "Connection lost before the transfer finished.": "連線已中斷，檔案傳送未完成。",
+            "Remote destination folder": "遠端儲存資料夾",
+            "Remote destination path (including filename)": "遠端儲存路徑（含檔名）",
+            "Remote desktop tools": "遠端桌面工具",
+            "The remote file differs from the local file. Reconnect and try again.": "遠端檔案內容與本機不同，請重新連線後再試。",
+            "Remote file browser": "遠端檔案瀏覽",
+            "Remote file path": "遠端檔案路徑",
+            "Remote drive": "遠端磁碟",
+            "Remote folders and files": "遠端資料夾與檔案",
+            "Remote folder path": "遠端資料夾路徑",
+            "The remote computer did not respond. Reconnect and try again.": "遠端電腦沒有回應，請重新連線再試。",
+            "Remote items": "遠端項目",
+            "Choose an action": "選擇動作",
+            "Select a drive": "選擇磁碟",
+            "Restart the remote computer": "重新啟動遠端電腦",
+            "Reconnect": "重新連線",
+            "Open": "開啟",
+            "Open Windows Security screen": "開啟 Windows 安全性畫面",
+            "Idle time left ": "閒置剩餘 ",
+            "Close": "關閉"
+        };
+
+        const useTraditionalChinese = /^(?:zh-(?:TW|HK|MO)(?:-|$)|zh-Hant(?:-|$))/i.test(navigator.language);
+        const tr = (message) => useTraditionalChinese ? traditionalChinese[message] ?? message : message;
+        if (useTraditionalChinese) {
+            document.documentElement.lang = 'zh-TW';
+            const nodes = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+            for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+                if (!node.parentElement.closest('script, style') && node.nodeValue.trim()) {
+                    node.nodeValue = node.nodeValue.replace(node.nodeValue.trim(), tr(node.nodeValue.trim()));
+                }
+            }
+            for (const element of document.querySelectorAll('[title], [placeholder], [aria-label]')) {
+                for (const attribute of ['title', 'placeholder', 'aria-label']) {
+                    if (element.hasAttribute(attribute)) element.setAttribute(attribute, tr(element.getAttribute(attribute)));
+                }
+            }
+        }
 
         function readParam(name, def) {
             const re = new RegExp('[?&]' + name + '=([^&#]*)');
@@ -185,6 +506,621 @@
 
         const proto = location.protocol === 'https:' ? 'wss' : 'ws';
         const url   = proto + '://' + host + (port ? ':' + port : '') + '/' + path;
+        const target = new URL(url);
+        const builtinHttps = location.protocol === 'https:' &&
+            target.host === location.host && target.pathname === '/ws';
+
+        class BuiltinWebRFB extends RFB {
+            _normalMsg() {
+                const sock = this._sock;
+                if (this._FBU.rects > 0 || sock.rQpeek8() !== fileMessage.wireType) {
+                    return super._normalMsg();
+                }
+                if (sock.rQwait('UltraVNC file header', 12)) return false;
+                const head = new DataView(sock.rQpeekBytes(12).buffer);
+                const type = head.getUint8(1);
+                const param = head.getUint16(2, true);
+                const size = head.getUint32(4);
+                const length = head.getUint32(8);
+                const extra = type === fileMessage.header ? 4 : 0;
+                if (length > (type === fileMessage.checksums ? 65536 : 32768)) return this._fail(tr("File transfer message exceeds the size limit"));
+                if (sock.rQwait('UltraVNC file payload', 12 + length + extra)) return false;
+                sock.rQskipBytes(12);
+                const payload = sock.rQshiftBytes(length);
+                const highSize = extra ? sock.rQshift32() >>> 0 : 0;
+                receiveFileMessage(type, size, payload, highSize, param);
+                return true;
+            }
+
+
+            _negotiateSecurity() {
+                // Prefer RA2ne on our HTTPS endpoint when it is advertised.
+                // Preserve the normal noVNC negotiation for other server configurations.
+                const ra2ne = 6;
+                const sock = this._sock;
+                if (this._rfbVersion >= 3.7) {
+                    const count = sock.rQpeek8();
+                    if (sock.rQwait('security types', count + 1)) return false;
+                    if (sock.rQpeekBytes(count + 1).subarray(1).includes(ra2ne)) {
+                        sock.rQskipBytes(count + 1);
+                        this._rfbAuthScheme = ra2ne;
+                        sock.sQpush8(ra2ne);
+                        sock.flush();
+                        this._rfbInitState = 'Authentication';
+                        return true;
+                    }
+                }
+                return super._negotiateSecurity();
+            }
+        }
+
+        const maxFileSize = 3 * 1024 ** 3;
+        const fallbackDownloadSize = 32 * 1024 ** 2;
+        const maxPendingBytes = 64 * 1024 ** 2;
+        const fileBufferSize = 1024 ** 2;
+        const fileMessage = Object.freeze({
+            wireType: 7, list: 1, directory: 2, request: 3, header: 4, chunk: 5, end: 6,
+            abort: 7, offer: 8, accept: 9, checksums: 12, access: 14, version: 17,
+        });
+        const fileButton = document.getElementById('btn-file');
+        const fileDialog = document.getElementById('file-dialog');
+        const fileForm = document.getElementById('file-form');
+        const fileModes = document.getElementById('file-modes');
+        const fileStatus = document.getElementById('file-status');
+        const fileProgress = document.getElementById('file-progress');
+        const fileSubmit = document.getElementById('file-submit');
+        const fileCancel = document.getElementById('file-cancel');
+        const filePath = document.getElementById('file-path');
+        const fileLocal = document.getElementById('file-local');
+        const fileOverwrite = document.getElementById('file-overwrite');
+        const fileCounter = document.getElementById('file-counter');
+        const fileSearch = document.getElementById('file-search');
+        let transfer = null;
+        let choosingDownload = false;
+
+        function formatFileSize(value) {
+            const unit = value >= 1024 ** 3 ? 3 : value >= 1024 ** 2 ? 2 : value >= 1024 ? 1 : 0;
+            return (value / 1024 ** unit).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 }) +
+                ' ' + ['B', 'KiB', 'MiB', 'GiB'][unit];
+        }
+
+        const fileBrowser = document.getElementById('file-browser');
+        const fileDrive = document.getElementById('file-drive');
+        const fileDrives = document.getElementById('file-drives');
+        const fileFolder = document.getElementById('file-folder');
+        const fileParent = document.getElementById('file-parent');
+        const fileList = document.getElementById('file-list');
+        const fileListEmpty = document.getElementById('file-list-empty');
+        const openFolder = document.getElementById('file-open-folder');
+        const utf8 = new TextDecoder();
+        const utf16 = new TextDecoder('utf-16le');
+        const pathBytes = new TextEncoder();
+        let remoteDirectory = '';
+        let remoteEntries = [];
+        let selectedEntry = '';
+
+        function renderRemoteEntries() {
+            const search = fileSearch.value.trim().toLocaleLowerCase(document.documentElement.lang);
+            const ordered = remoteEntries.filter(entry => entry.name.toLocaleLowerCase(document.documentElement.lang).includes(search)).sort((a, b) =>
+                Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name, document.documentElement.lang, { numeric: true }));
+            const fragment = document.createDocumentFragment();
+            for (const entry of ordered) {
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                const name = document.createElement('span');
+                const size = document.createElement('span');
+                button.type = 'button';
+                button.title = entry.name;
+                button.dataset.entry = entry.name;
+                button.dataset.unavailable = String(entry.inaccessible);
+                button.disabled = entry.inaccessible || transfer !== null || fileButton.disabled;
+                if (entry.name === selectedEntry) button.setAttribute('aria-current', 'true');
+                name.textContent = entry.name;
+                size.textContent = entry.folder ? tr("Folder") : formatFileSize(entry.size);
+                button.append(name, size);
+                item.append(button);
+                fragment.append(item);
+            }
+            fileList.replaceChildren(fragment);
+            fileListEmpty.hidden = ordered.length !== 0;
+            fileListEmpty.textContent = search ? tr("No matching items.") : remoteDirectory ? tr("This folder is empty.") : tr("Choose a remote drive or enter a folder path.");
+        }
+
+        function browseRemote(path = '', keepStatus = false) {
+            if (!rfb || rfb.viewOnly || fileButton.disabled || transfer || choosingDownload) return;
+            const directory = path.trim().replace(/\\+$/, '') + '\\';
+            if (path && (!/^[A-Za-z]:\\[^\x00-\x1f,:*?"<>|/]*$/.test(directory) ||
+                /(?:^|\\)\.\.?(?:\\|$)/.test(directory) || pathBytes.encode(directory).length > 250)) {
+                fileStatus.textContent = tr("Enter a full Windows folder path.");
+                return;
+            }
+            transfer = { stage: 'access', browse: path ? directory : 'drives', entries: [], keepStatus };
+            updateFileForm();
+            if (!keepStatus) fileStatus.textContent = tr("Reading the remote location…");
+            refreshFileTimeout();
+            sendFileMessage(fileMessage.abort, { param: 3 });
+        }
+
+        function receiveDirectory(param, payload) {
+            const kind = param & 0x7fff;
+            if (kind === 3 && transfer.browse === 'drives') {
+                fileDrive.replaceChildren(new Option(tr("Select a drive"), ''));
+                for (const part of utf8.decode(payload).split('\0')) {
+                    if (/^[A-Za-z]:/.test(part)) {
+                        const drive = part.slice(0, 2);
+                        fileDrive.add(new Option(drive, drive + '\\'));
+                    }
+                }
+                finishTransfer(tr("Select a drive to browse."));
+                fileDrive.focus();
+                return;
+            }
+            if (kind === 18) {
+                finishTransfer(tr("Cannot open this folder. Check the path and permissions."));
+                return;
+            }
+            if (kind === 0) {
+                const { browse, entries, truncated, keepStatus } = transfer;
+                remoteDirectory = browse;
+                remoteEntries = entries;
+                selectedEntry = '';
+                fileFolder.value = browse;
+                fileSearch.value = '';
+                if (fileForm.elements['file-mode'].value === 'upload') syncUploadPath();
+                finishTransfer(truncated ? tr("Showing the first 2,000 items in this folder.") : keepStatus ? fileStatus.textContent : '');
+                renderRemoteEntries();
+                return;
+            }
+            if (!transfer.listStarted) {
+                transfer.listStarted = true; // The first directory packet contains the path.
+                return;
+            }
+            if ((kind !== 1 && kind !== 2) || payload.length < 44) return;
+            if (transfer.entries.length >= 2000) {
+                transfer.truncated = true;
+                return;
+            }
+            const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+            const wide = (param & 0x8000) !== 0;
+            const name = (wide ? utf16 : utf8).decode(payload.subarray(44)).replace(/\0.*$/s, '');
+            if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) return;
+            transfer.entries.push({ name, folder: kind === 1, inaccessible: view.getUint32(36, true) === 0xfffffffe,
+                                    size: view.getUint32(28, true) * 4294967296 + view.getUint32(32, true) });
+        }
+
+        function syncUploadPath() {
+            if (remoteDirectory && fileLocal.files[0]) {
+                filePath.value = fileLocal.files.length === 1 ? remoteDirectory + fileLocal.files[0].name : remoteDirectory;
+            }
+            updateFileForm();
+        }
+
+        fileDrives.onclick = () => browseRemote();
+        fileDrive.onchange = () => { if (fileDrive.value) browseRemote(fileDrive.value); };
+        openFolder.onclick = () => { if (fileFolder.value.trim()) browseRemote(fileFolder.value); };
+        fileFolder.onkeydown = (event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            openFolder.click();
+        };
+        fileParent.onclick = () => {
+            const directory = remoteDirectory.slice(0, -1);
+            browseRemote(directory.slice(0, directory.lastIndexOf('\\') + 1));
+        };
+        fileSearch.oninput = renderRemoteEntries;
+        fileLocal.onchange = syncUploadPath;
+        fileList.onclick = (event) => {
+            const button = event.target.closest('button[data-entry]');
+            const entry = remoteEntries.find(item => item.name === button?.dataset.entry);
+            if (!entry || transfer) return;
+            const path = remoteDirectory + entry.name;
+            if (entry.folder) {
+                browseRemote(path);
+            } else if (fileForm.elements['file-mode'].value === 'download') {
+                filePath.value = path;
+                fileList.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
+                button.setAttribute('aria-current', 'true');
+                selectedEntry = entry.name;
+            }
+        };
+
+
+        function updateFileForm() {
+            const uploading = fileForm.elements['file-mode'].value === 'upload';
+            const busy = transfer !== null;
+            fileModes.disabled = busy;
+            for (const control of fileBrowser.querySelectorAll('input, select, button:not([data-entry])')) {
+                control.disabled = busy || fileButton.disabled;
+            }
+            for (const button of fileList.querySelectorAll('button')) {
+                button.disabled = busy || fileButton.disabled || button.dataset.unavailable === 'true';
+            }
+            fileParent.disabled ||= remoteDirectory.length <= 3;
+            filePath.disabled = busy;
+            fileLocal.disabled = busy || !uploading;
+            fileLocal.required = uploading;
+            fileOverwrite.disabled = busy || !uploading;
+            fileOverwrite.required = uploading;
+            document.getElementById('file-local-box').hidden = !uploading;
+            document.getElementById('file-overwrite-box').hidden = !uploading;
+            document.getElementById('file-path-label').textContent = uploading ? (fileLocal.files.length > 1 ? tr("Remote destination folder") : tr("Remote destination path (including filename)"))
+                : tr("Remote file path");
+            fileSubmit.textContent = uploading ? tr("Upload files") : tr("Download file");
+            fileSubmit.disabled = busy || fileButton.disabled || choosingDownload;
+            fileCancel.hidden = !busy;
+        }
+
+        function finishTransfer(message) {
+            clearTimeout(transfer?.timer);
+            if (transfer?.writer) void transfer.writer.abort().catch(() => {});
+            transfer = null;
+            fileProgress.hidden = true;
+            fileCounter.hidden = true;
+            fileStatus.textContent = message;
+            updateFileForm();
+        }
+
+        function refreshFileTimeout() {
+            clearTimeout(transfer.timer);
+            transfer.timer = setTimeout(() => {
+                finishTransfer(tr("The remote computer did not respond. Reconnect and try again."));
+                rfb?.disconnect();
+            }, 30000);
+        }
+
+        function sendFileMessage(type, { size = 0, data = new Uint8Array(), param = 0, highSize } = {}) {
+            const sock = rfb._sock;
+            sock.sQpush8(fileMessage.wireType);
+            sock.sQpush8(type);
+            sock.sQpush8(param & 0xff);
+            sock.sQpush8(param >>> 8);
+            sock.sQpush32(size);
+            sock.sQpush32(data.length);
+            sock.sQpushBytes(data);
+            if (highSize !== undefined) sock.sQpush32(highSize);
+            sock.flush();
+        }
+
+        function setFileProgress(value, total) {
+            const now = performance.now();
+            if (value !== 0 && value !== total && now - (transfer.lastPaint ?? -Infinity) < 100) return;
+            transfer.lastPaint = now;
+            fileProgress.max = Math.max(total, 1);
+            fileProgress.value = total === 0 ? 1 : value;
+            fileProgress.hidden = false;
+            fileCounter.hidden = false;
+            fileCounter.textContent = formatFileSize(value) + ' ／ ' + formatFileSize(total);
+        }
+
+        async function uploadFile(task) {
+            task.stage = 'sending';
+            fileStatus.textContent = tr("Uploading…");
+            setFileProgress(0, task.local.size);
+            try {
+                for (let offset = 0; offset < task.local.size; offset += 32768) {
+                    while (transfer === task && rfb._sock._websocket.bufferedAmount > 128 * 1024) {
+                        await new Promise(resolve => setTimeout(resolve, 20));
+                    }
+                    if (transfer !== task) return;
+                    const data = new Uint8Array(await task.local.slice(offset, offset + 32768).arrayBuffer());
+                    if (transfer !== task) return;
+                    sendFileMessage(fileMessage.chunk, { data });
+                    setFileProgress(offset + data.length, task.local.size);
+                    refreshFileTimeout();
+                }
+                sendFileMessage(fileMessage.end);
+                task.stage = 'header';
+                fileStatus.textContent = tr("Verifying the remote file…");
+                sendFileMessage(fileMessage.request, { data: task.path });
+                refreshFileTimeout();
+            } catch {
+                if (transfer !== task) return;
+                finishTransfer(tr("Upload interrupted. Reconnect and try again."));
+                rfb?.disconnect();
+            }
+        }
+
+        function enqueueFileData(task, payload) {
+            let offset = 0;
+            while (offset < payload.length) {
+                const length = Math.min(task.buffer.length - task.buffered, payload.length - offset);
+                task.buffer.set(payload.subarray(offset, offset + length), task.buffered);
+                task.buffered += length;
+                offset += length;
+                if (task.buffered === task.buffer.length && !flushFileData(task)) return false;
+            }
+            return true;
+        }
+
+        function flushFileData(task) {
+            if (!task.buffered) return true;
+            const data = task.buffer.subarray(0, task.buffered);
+            const offset = task.queued;
+            task.queued += data.length;
+            if (task.queued - task.committed > maxPendingBytes) {
+                failFileStream(task, tr("Transfer canceled because writing or verification could not keep up. Reconnect and try again."));
+                return false;
+            }
+            task.buffer = new Uint8Array(fileBufferSize);
+            task.buffered = 0;
+            task.io = task.io.then(async () => {
+                if (transfer !== task) return;
+                if (task.local) {
+                    const source = new Uint8Array(await task.local.slice(offset, offset + data.length).arrayBuffer());
+                    if (source.length !== data.length || !data.every((value, index) => source[index] === value)) {
+                        failFileStream(task, tr("The remote file differs from the local file. Reconnect and try again."));
+                        return;
+                    }
+                } else {
+                    await task.writer.write(data);
+                }
+                if (transfer !== task) return;
+                task.committed += data.length;
+                setFileProgress(task.committed, task.expected);
+                refreshFileTimeout();
+            }).catch(() => failFileStream(task, tr("Cannot write or verify the file. Check disk space and permissions.")));
+            return true;
+        }
+
+        function failFileStream(task, message) {
+            if (transfer !== task) return;
+            if (task.stage === 'data') sendFileMessage(fileMessage.abort);
+            finishTransfer(message);
+            rfb?.disconnect();
+        }
+
+        async function completeFileStream(task) {
+            task.stage = 'verifying';
+            if (!flushFileData(task)) return;
+            await task.io;
+            if (transfer !== task) return;
+            if (task.writer) {
+                try {
+                    await task.writer.close();
+                } catch {
+                    if (transfer === task) finishTransfer(tr("Cannot save the file. Check disk space and permissions."));
+                    return;
+                }
+                if (transfer !== task) return;
+                task.writer = null;
+                finishTransfer(tr("Saved ") + task.name + '。');
+            } else if (task.pending.length) {
+                const [next, ...pending] = task.pending;
+                clearTimeout(task.timer);
+                startFileTransfer(next, pending, task.total);
+            } else {
+                finishTransfer(tr("Uploaded and verified ") + task.total + tr(" file(s)."));
+                if (remoteDirectory) browseRemote(remoteDirectory, true);
+            }
+        }
+
+
+        function receiveFileMessage(type, size, payload, highSize, param) {
+            if (!transfer) return;
+            refreshFileTimeout();
+            if (type === fileMessage.version || type === fileMessage.checksums) return;
+            if (type === fileMessage.directory && transfer.stage === 'browse') {
+                receiveDirectory(param, payload);
+                return;
+            }
+            if (type === fileMessage.access && transfer.stage === 'access') {
+                if (size !== 1 || rfb.viewOnly) {
+                    finishTransfer(tr("This connection does not have file transfer permission."));
+                } else if (transfer.browse) {
+                    transfer.stage = 'browse';
+                    const drives = transfer.browse === 'drives';
+                    sendFileMessage(fileMessage.list, { param: drives ? 2 : 0x8001,
+                        data: drives ? new Uint8Array() : pathBytes.encode(transfer.browse) });
+                } else if (transfer.local) {
+                    transfer.stage = 'offer';
+                    sendFileMessage(fileMessage.offer, { size: transfer.local.size, data: transfer.path, highSize: 0 });
+                } else {
+                    transfer.stage = 'header';
+                    sendFileMessage(fileMessage.request, { data: transfer.path });
+                }
+                return;
+            }
+            if (type === fileMessage.accept && transfer.stage === 'offer') {
+                if (size === 0xffffffff) finishTransfer(tr("The server cannot write the file. Check the path and permissions."));
+                else void uploadFile(transfer);
+                return;
+            }
+            if (type === fileMessage.header && transfer.stage === 'header') {
+                const sizeLimit = transfer.local || transfer.writer ? maxFileSize : fallbackDownloadSize;
+                if (highSize !== 0 || size > sizeLimit || rfb.viewOnly ||
+                    (transfer.local && transfer.local.size !== size)) {
+                    sendFileMessage(fileMessage.header, { size: 0xffffffff });
+                    finishTransfer(transfer.local
+                        ? tr("File sent, but the remote copy could not be verified.")
+                        : size === 0xffffffff ? tr("The server cannot open the file. Check the path and permissions.")
+                            : size > fallbackDownloadSize && !transfer.writer && size <= maxFileSize && highSize === 0
+                                ? tr("Direct downloads in this browser are limited to 32 MiB. Use Chrome or Edge with file picker support.")
+                                : tr("The file exceeds the limit or the connection is now view-only."));
+                    return;
+                }
+                transfer.stage = 'data';
+                transfer.expected = size;
+                setFileProgress(0, size);
+                if (!transfer.local) fileStatus.textContent = tr("Downloading…");
+                sendFileMessage(fileMessage.header);
+                return;
+            }
+            if (type === fileMessage.chunk && transfer.stage === 'data' &&
+                size === 0 && transfer.received + payload.length <= transfer.expected) {
+                if (transfer.local || transfer.writer) {
+                    if (!enqueueFileData(transfer, payload)) return;
+                } else {
+                    transfer.parts.push(payload);
+                }
+                transfer.received += payload.length;
+                if (!transfer.local && !transfer.writer) setFileProgress(transfer.received, transfer.expected);
+                return;
+            }
+            if (type === fileMessage.end && transfer.stage === 'data' &&
+                transfer.received === transfer.expected) {
+                if (transfer.local || transfer.writer) {
+                    void completeFileStream(transfer);
+                } else {
+                    const link = document.createElement('a');
+                    link.download = transfer.name;
+                    link.href = URL.createObjectURL(new Blob(transfer.parts));
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+                    finishTransfer(tr("Download complete. Check your browser’s downloads."));
+                }
+                return;
+            }
+            if (type === fileMessage.abort) {
+                finishTransfer(tr("The server canceled the file transfer."));
+                return;
+            }
+            finishTransfer(tr("Unexpected file transfer data. Reconnect and try again."));
+            rfb.disconnect();
+        }
+
+
+        const fileHeading = fileDialog.querySelector('.file-heading');
+        let fileDrag = null;
+
+        function moveFileDialog(x, y) {
+            const { width, height } = fileDialog.getBoundingClientRect();
+            const root = document.documentElement;
+            fileDialog.classList.add('is-positioned');
+            fileDialog.style.left = Math.max(0, Math.min(x, root.clientWidth - width)) + 'px';
+            fileDialog.style.top = Math.max(0, Math.min(y, root.clientHeight - height)) + 'px';
+        }
+
+        fileHeading.addEventListener('pointerdown', (event) => {
+            if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+            const bounds = fileDialog.getBoundingClientRect();
+            fileDrag = { id: event.pointerId, x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+            fileHeading.setPointerCapture(event.pointerId);
+            event.preventDefault();
+        });
+
+        fileHeading.addEventListener('pointermove', (event) => {
+            if (fileDrag?.id !== event.pointerId) return;
+            moveFileDialog(event.clientX - fileDrag.x, event.clientY - fileDrag.y);
+        });
+
+        fileHeading.addEventListener('lostpointercapture', () => { fileDrag = null; });
+        fileDialog.addEventListener('close', () => { fileDrag = null; });
+        window.addEventListener('resize', () => {
+            if (!fileDialog.open || !fileDialog.classList.contains('is-positioned')) return;
+            const bounds = fileDialog.getBoundingClientRect();
+            moveFileDialog(bounds.left, bounds.top);
+        });
+        fileButton.onclick = () => {
+            updateFileForm();
+            fileDialog.classList.remove('is-positioned');
+            fileDialog.style.removeProperty('left');
+            fileDialog.style.removeProperty('top');
+            fileDialog.showModal();
+            if (fileDrive.options.length === 1 && !remoteDirectory) browseRemote();
+        };
+        document.getElementById('file-close').onclick = () => fileDialog.close();
+        fileModes.onchange = () => {
+            if (fileForm.elements['file-mode'].value === 'upload') syncUploadPath();
+            fileStatus.textContent = '';
+            updateFileForm();
+        };
+        fileCancel.onclick = () => {
+            const stage = transfer?.stage;
+            if (stage === 'sending' || stage === 'data') sendFileMessage(fileMessage.abort);
+            finishTransfer(stage === 'verifying' ? tr("Verification canceled. The file was sent.") : tr("Transfer canceled."));
+            if (stage !== 'verifying') rfb?.disconnect();
+        };
+        function makeFileTask(path, local) {
+            const data = pathBytes.encode(path);
+            const name = path.split('\\').pop();
+            if (!/^[A-Za-z]:\\[^\x00-\x1f,:*?"<>|/]+$/.test(path) ||
+                /(?:^|\\)\.\.?(?:\\|$)/.test(path) || !name || /^!UVNCDIR-/i.test(name) || data.length > 250) return null;
+            return { path: data, local, name };
+        }
+
+        function startFileTransfer(task, pending, total) {
+            transfer = { ...task, pending, total, stage: 'access', expected: 0, received: 0, parts: [],
+                         io: Promise.resolve(), buffer: new Uint8Array(fileBufferSize), buffered: 0, queued: 0, committed: 0 };
+            fileProgress.hidden = true;
+            fileCounter.hidden = true;
+            updateFileForm();
+            fileStatus.textContent = total > 1
+                ? tr("File ") + (total - pending.length) + '／' + total + tr(": ") + task.name
+                : tr("Checking transfer permissions…");
+            refreshFileTimeout();
+            sendFileMessage(fileMessage.abort, { param: 3 });
+        }
+
+        fileForm.onsubmit = async (event) => {
+            event.preventDefault();
+            if (!rfb || rfb.viewOnly || fileButton.disabled || transfer || choosingDownload) return;
+            const path = filePath.value.trim();
+            const uploading = fileForm.elements['file-mode'].value === 'upload';
+            const files = uploading ? Array.from(fileLocal.files) : [];
+            if (uploading && (!files.length || !fileOverwrite.checked || files.some(file => file.size > maxFileSize))) {
+                fileStatus.textContent = tr("Choose files up to 3 GiB each and confirm whether matching files may be overwritten.");
+                return;
+            }
+            const directory = path.replace(/\\+$/, '') + '\\';
+            const tasks = files.length > 1 ? files.map(file => makeFileTask(directory + file.name, file))
+                : [makeFileTask(path, files[0])];
+            if (tasks.some(task => !task)) {
+                fileStatus.textContent = files.length > 1 ? tr("Enter a valid remote destination folder path.")
+                    : tr("Enter a full Windows path including the filename.");
+                return;
+            }
+            if (!uploading && typeof window.showSaveFilePicker === 'function') {
+                const connection = rfb;
+                choosingDownload = true;
+                updateFileForm();
+                try {
+                    const handle = await window.showSaveFilePicker({ suggestedName: tasks[0].name });
+                    tasks[0].writer = await handle.createWritable();
+                    if (rfb !== connection || rfb.viewOnly || transfer || fileButton.disabled) {
+                        await tasks[0].writer.abort();
+                        return;
+                    }
+                } catch (error) {
+                    fileStatus.textContent = error.name === 'AbortError' ? tr("Save location selection canceled.")
+                        : tr("Cannot open the save location. If the browser reports a certificate error, configure a trusted HTTPS certificate.");
+                    return;
+                } finally {
+                    choosingDownload = false;
+                    updateFileForm();
+                }
+            }
+            startFileTransfer(tasks[0], tasks.slice(1), tasks.length);
+        };
+
+        const keyDialog = document.getElementById('server-key-dialog');
+        const keyAccept = document.getElementById('server-key-accept');
+        keyAccept.onclick = () => {
+            keyDialog.close();
+            rfb?.approveServer();
+        };
+        document.getElementById('server-key-cancel').onclick = () => {
+            keyDialog.close();
+            rfb?.disconnect();
+        };
+        keyDialog.addEventListener('cancel', () => rfb?.disconnect());
+
+        async function onServerVerification(event) {
+            const connection = rfb;
+            try {
+                const digest = await crypto.subtle.digest('SHA-256', event.detail.publickey);
+                if (connection !== rfb) return;
+                document.getElementById('server-key-fingerprint').textContent =
+                    Array.from(new Uint8Array(digest), byte =>
+                        byte.toString(16).padStart(2, '0').toUpperCase()).join(':');
+                keyAccept.disabled = false;
+                keyDialog.showModal();
+            } catch {
+                if (connection === rfb) {
+                    connection.disconnect();
+                    setStatus(tr("Cannot verify the remote computer"), 'error');
+                }
+            }
+        }
 
         let rfb = null;
         let desktopName = '';
@@ -196,22 +1132,38 @@
         let keepAliveInterval = null;
 
 
-        function setStatus(text, color) {
+        function setStatus(text, state = 'connecting') {
             const el = document.getElementById('status');
             el.textContent = text;
-            el.style.color = color || '#a0c4ff';
+            el.dataset.state = state;
+            el.title = text;
         }
 
         function connect() {
-            setStatus('Connecting...');
+            setStatus(tr("Connecting…"));
+            desktopName = '';
+            document.getElementById('btn-reconnect').hidden = true;
+            document.getElementById('btn-disconnect').hidden = false;
             const screen = document.getElementById('screen');
-            rfb = new RFB(screen, url,
+            const Client = builtinHttps ? BuiltinWebRFB : RFB;
+            rfb = new Client(screen, url,
                 password ? { credentials: { password } } : {});
             rfb.viewOnly = viewOnlyActive;
+            rfb.scaleViewport = cssScaleActive;
+            rfb.remotePointerPosition = builtinHttps;
+            if (builtinHttps) {
+                rfb.showDotCursor = true;
+                rfb.addEventListener('remotepointer', (event) => {
+                    remotePointerPosition = event.detail;
+                    showRemotePointer();
+                });
+                rfb.addEventListener('remotepointershape', showRemotePointer);
+            }
             rfb.addEventListener('connect',              onConnect);
             rfb.addEventListener('disconnect',           onDisconnect);
             rfb.addEventListener('credentialsrequired',  onCredentials);
-            rfb.addEventListener('desktopname',          e => { desktopName = e.detail.name; setStatus('Connected: ' + desktopName, '#69ff6e'); });
+            rfb.addEventListener('serververification',     onServerVerification);
+            rfb.addEventListener('desktopname',          e => { desktopName = e.detail.name; setStatus(tr("Connected: ") + desktopName, 'connected'); });
             rfb.addEventListener('clipboard',            onClipboard);
             rfb.addEventListener('ultraVncMonitorInfo', onMonitorInfo);
             rfb.addEventListener('ultraVncDesktopResized', onDesktopSize);
@@ -267,7 +1219,7 @@
             for (let i = 0; i < monitorCount; i++) {
                 const btn = document.createElement('button');
                 btn.className = 'tb-btn' + (currentMonitor === i ? ' active' : '');
-                btn.textContent = 'Mon ' + (i + 1);
+                btn.textContent = tr("Monitor ") + (i + 1);
                 btn.title = 'Show monitor ' + (i + 1);
                 btn.dataset.mon = String(i);
                 btn.onclick = () => sendSetMonitor(i);
@@ -288,31 +1240,8 @@
 
         function applyScale() {
             if (!rfb) return;
-            const canvas = document.querySelector('#screen canvas');
-            if (!canvas) return;
-            if (!cssScaleActive) {
-                canvas.style.width = '';
-                canvas.style.height = '';
-                canvas.style.marginLeft = '';
-                canvas.style.marginTop = '';
-                canvas.style.transform = '';
-                return;
-            }
-            const wrapper = document.getElementById('screen-wrapper');
-            const cw = wrapper.clientWidth;
-            const ch = wrapper.clientHeight;
-            const fw = canvas.width;
-            const fh = canvas.height;
-            if (!fw || !fh) return;
-            const scale = Math.min(cw / fw, ch / fh);
-            const scaledW = Math.floor(fw * scale);
-            const scaledH = Math.floor(fh * scale);
-            // Use CSS width/height so the canvas occupies correct layout space (no scrollbars)
-            canvas.style.width  = scaledW + 'px';
-            canvas.style.height = scaledH + 'px';
-            canvas.style.transform = '';
-            canvas.style.marginLeft = Math.floor((cw - scaledW) / 2) + 'px';
-            canvas.style.marginTop  = '0px';
+            if (rfb.scaleViewport !== cssScaleActive) rfb.scaleViewport = cssScaleActive;
+            requestAnimationFrame(showRemotePointer);
         }
 
         function sendKeepAlive() {
@@ -327,31 +1256,232 @@
             rfb._sock.flush();
         }
 
+        const remotePointer = document.getElementById('remote-pointer');
+        const remotePointerContext = remotePointer.getContext('2d');
+        let remotePointerPosition = null;
+
+        const idleTimeout = document.getElementById('idle-timeout');
+        const idleCountdown = document.getElementById('idle-countdown');
+        const idleStorageKey = 'UltraVNC-web-idle-minutes';
+        let lastActivity = Date.now();
+        let inactivityInterval = null;
+        let disconnectedForInactivity = false;
+
+        try {
+            const preference = localStorage.getItem(idleStorageKey);
+            if (Array.from(idleTimeout.options).some(option => option.value === preference)) idleTimeout.value = preference;
+        } catch {}
+
+        function updateIdleCountdown() {
+            const limit = Number(idleTimeout.value) * 60;
+            if (inactivityInterval === null || !limit) {
+                idleCountdown.hidden = true;
+                return;
+            }
+            if (transfer) lastActivity = Date.now();
+            const seconds = Math.max(0, limit - Math.floor((Date.now() - lastActivity) / 1000));
+            const minutes = Math.floor(seconds / 60);
+            idleCountdown.textContent = tr("Idle time left ") + minutes + ':' + String(seconds % 60).padStart(2, '0');
+            idleCountdown.hidden = false;
+            if (!seconds && !disconnectedForInactivity) {
+                disconnectedForInactivity = true;
+                rfb?.disconnect();
+            }
+        }
+
+        idleTimeout.onchange = () => {
+            try { localStorage.setItem(idleStorageKey, idleTimeout.value); } catch {}
+            lastActivity = Date.now();
+            updateIdleCountdown();
+        };
+        function noteActivity(event) {
+            if (event.isTrusted && inactivityInterval !== null) lastActivity = Date.now();
+        }
+        for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) {
+            document.addEventListener(type, noteActivity, { capture: true, passive: true });
+        }
+        document.addEventListener('visibilitychange', updateIdleCountdown);
+
+        function showRemotePointer() {
+            const canvas = rfb?._canvas;
+            if (!canvas || !remotePointerPosition || !rfb._fbWidth || !rfb._fbHeight) {
+                remotePointer.hidden = true;
+                return;
+            }
+            const { x, y } = remotePointerPosition;
+            const image = rfb._shouldShowDotCursor() ? RFB.cursors.dot : rfb._cursorImage;
+            if (x >= rfb._fbWidth || y >= rfb._fbHeight || !image.w || !image.h) {
+                remotePointer.hidden = true;
+                return;
+            }
+            const bounds = canvas.getBoundingClientRect();
+            const sx = bounds.width / rfb._fbWidth;
+            const sy = bounds.height / rfb._fbHeight;
+            if (!sx || !sy) {
+                remotePointer.hidden = true;
+                return;
+            }
+            remotePointer.width = image.w;
+            remotePointer.height = image.h;
+            remotePointerContext.putImageData(new ImageData(new Uint8ClampedArray(image.rgbaPixels), image.w, image.h), 0, 0);
+            remotePointer.style.left = bounds.left + (x - image.hotx) * sx + 'px';
+            remotePointer.style.top = bounds.top + (y - image.hoty) * sy + 'px';
+            remotePointer.style.width = image.w * sx + 'px';
+            remotePointer.style.height = image.h * sy + 'px';
+            remotePointer.hidden = false;
+        }
+
+        function clearRemotePointer() {
+            remotePointerPosition = null;
+            remotePointer.hidden = true;
+        }
+
+        document.getElementById('screen-wrapper').addEventListener('pointermove', () => {
+            if (rfb && !rfb.viewOnly) clearRemotePointer();
+        });
+        window.addEventListener('resize', showRemotePointer);
+        document.getElementById('screen-wrapper').addEventListener('scroll', showRemotePointer, true);
+
+        const sessionButton = document.getElementById('btn-session');
+        const sessionDialog = document.getElementById('session-dialog');
+        const sessionSteps = document.getElementById('session-steps');
+        const sessionForm = sessionDialog.querySelector('form');
+
+        function updateSessionSteps() {
+            sessionSteps.textContent = sessionForm.elements['session-action'].value === 'restart'
+                ? tr("Save your work on the remote computer. On the Windows Security screen, select the power icon and then Restart.")
+                : tr("Save the remote user's work. On the Windows Security screen, select Sign out.");
+        }
+
+        sessionButton.onclick = () => {
+            if (!rfb || rfb.viewOnly || sessionButton.disabled) return;
+            updateSessionSteps();
+            sessionDialog.showModal();
+        };
+        sessionForm.onchange = updateSessionSteps;
+        document.getElementById('session-open').onclick = () => {
+            if (!rfb || rfb.viewOnly || sessionButton.disabled) return;
+            sessionDialog.close();
+            rfb.sendCtrlAltDel();
+        };
+
         function onConnect() {
-            setStatus('Connected: ' + (desktopName || host), '#69ff6e');
+            if (credentialToSave) {
+                const saved = credentialToSave;
+                credentialToSave = null;
+                navigator.credentials.store(saved).catch(() => {
+                    setStatus(tr("Connected, but the browser could not save the credentials"), 'connected');
+                });
+            }
+            sessionButton.disabled = viewOnlyActive;
+            fileButton.disabled = !builtinHttps || viewOnlyActive;
+            setStatus(tr("Connected: ") + (desktopName || host), 'connected');
             setTimeout(() => { sendSetMonitor(0); }, 400);
             setTimeout(applyScale, 1000);
             keepAliveInterval = setInterval(sendKeepAlive, 5000);
+            disconnectedForInactivity = false;
+            lastActivity = Date.now();
+            inactivityInterval = setInterval(updateIdleCountdown, 1000);
+            updateIdleCountdown();
         }
 
         function onDisconnect(e) {
+            credentialToSave = null;
+            credentialForm.reset();
+            setCredentialDialog(false);
+            sessionButton.disabled = true;
+            if (sessionDialog.open) sessionDialog.close();
+            clearRemotePointer();
+            fileButton.disabled = true;
+            remoteDirectory = '';
+            remoteEntries = [];
+            selectedEntry = '';
+            fileFolder.value = '';
+            fileSearch.value = '';
+            fileDrive.selectedIndex = 0;
+            renderRemoteEntries();
+            updateFileForm();
+            if (transfer) finishTransfer(tr("Connection lost before the transfer finished."));
+            if (keyDialog.open) keyDialog.close();
+            keyAccept.disabled = true;
             if (keepAliveInterval) { clearInterval(keepAliveInterval); keepAliveInterval = null; }
-            if (e.detail.clean) {
-                setStatus('Disconnected', '#a0c4ff');
+            clearInterval(inactivityInterval);
+            inactivityInterval = null;
+            updateIdleCountdown();
+            if (disconnectedForInactivity) {
+                setStatus(tr("Web session expired due to inactivity. Reconnect to continue."), 'disconnected');
+                disconnectedForInactivity = false;
+            } else if (e.detail.clean) {
+                setStatus(tr("Disconnected"), 'disconnected');
             } else {
-                setStatus('Connection lost — reload to reconnect', '#ff6b6b');
+                setStatus(tr("Connection lost. Reconnect to continue."), 'error');
             }
             rfb = null;
+            toggleToolPanel();
+            document.getElementById('btn-reconnect').hidden = false;
+            document.getElementById('btn-disconnect').hidden = true;
         }
 
         let credTypes = ['password'];
+        let credentialToSave = null;
+        const credentialForm = document.getElementById('password-box');
+        const saveCredentials = document.getElementById('save-credentials');
+        const supportsCredentialStorage = builtinHttps && window.isSecureContext &&
+            typeof window.PasswordCredential === 'function' && typeof navigator.credentials?.store === 'function';
+        document.getElementById('save-credentials-label').hidden = !supportsCredentialStorage;
+        const useSavedCredentials = document.getElementById('use-saved-credentials');
+        const credentialStatus = document.getElementById('credential-status');
+        useSavedCredentials.hidden = !supportsCredentialStorage || typeof navigator.credentials?.get !== 'function';
+
+        useSavedCredentials.onclick = async () => {
+            const connection = rfb;
+            useSavedCredentials.disabled = true;
+            credentialStatus.textContent = tr("Requesting saved credentials from the browser…");
+            credentialStatus.hidden = false;
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 12000);
+            try {
+                const saved = await navigator.credentials.get({ password: true, mediation: 'required', signal: controller.signal });
+                if (rfb !== connection || !document.getElementById('password-dialog').classList.contains('open')) return;
+                if (!saved || saved.type !== 'password') {
+                    credentialStatus.textContent = tr("The browser did not return credentials for this address. Check your password manager or sign in manually and choose to save them.");
+                    credentialStatus.hidden = false;
+                    return;
+                }
+                if (credTypes.includes('username')) document.getElementById('username-input').value = saved.id;
+                document.getElementById('password-input').value = saved.password;
+                credentialStatus.textContent = tr("Credentials filled in. Select Connect to continue.");
+                document.getElementById('password-ok').focus();
+            } catch {
+                if (rfb !== connection) return;
+                credentialStatus.textContent = tr("Could not retrieve credentials. Check whether they are saved for this address.");
+                credentialStatus.hidden = false;
+            } finally {
+                clearTimeout(timer);
+                useSavedCredentials.disabled = false;
+            }
+        };
+        if (!builtinHttps) {
+            document.getElementById('username-input').autocomplete = 'off';
+            document.getElementById('password-input').autocomplete = 'off';
+        }
+        function setCredentialDialog(open) {
+            document.getElementById('password-dialog').classList.toggle('open', open);
+            document.getElementById('toolbar').inert = open;
+            document.getElementById('screen-wrapper').inert = open;
+        }
         function onCredentials(e) {
             credTypes = e.detail.types || ['password'];
             const needUser = credTypes.includes('username');
-            document.getElementById('cred-title').textContent = needUser ? 'Login Required' : 'Password Required';
+            document.getElementById('cred-title').textContent = needUser ? tr("Sign in to the remote computer") : tr("Enter the connection password");
+            document.getElementById('login-target').textContent = target.host;
             const userInput = document.getElementById('username-input');
-            userInput.style.display = needUser ? 'block' : 'none';
-            document.getElementById('password-dialog').classList.add('open');
+            document.getElementById('username-field').hidden = !needUser;
+            userInput.disabled = !needUser;
+            userInput.required = needUser;
+            credentialStatus.hidden = true;
+            credentialToSave = null;
+            setCredentialDialog(true);
             if (needUser) userInput.focus();
             else document.getElementById('password-input').focus();
         }
@@ -361,30 +1491,42 @@
         }
 
         // Credentials dialog
-        function submitPassword() {
-            const pw = document.getElementById('password-input').value;
-            const un = document.getElementById('username-input').value;
-            document.getElementById('password-dialog').classList.remove('open');
-            document.getElementById('password-input').value = '';
-            document.getElementById('username-input').value = '';
+        credentialForm.onsubmit = (event) => {
+            event.preventDefault();
             if (!rfb) return;
-            const creds = { password: pw };
-            if (credTypes.includes('username')) creds.username = un;
-            rfb.sendCredentials(creds);
-        }
-        document.getElementById('password-ok').onclick = submitPassword;
-        document.getElementById('password-input').onkeydown = e => { if (e.key === 'Enter') submitPassword(); };
+            const password = document.getElementById('password-input').value;
+            const username = document.getElementById('username-input').value;
+            const credentials = { password };
+            if (credTypes.includes('username')) credentials.username = username;
+            if (supportsCredentialStorage && saveCredentials.checked) {
+                try {
+                    credentialToSave = new PasswordCredential({ id: credentials.username || 'VNC', password });
+                } catch {
+                    credentialToSave = null;
+                }
+            }
+            setCredentialDialog(false);
+            credentialForm.reset();
+            rfb.sendCredentials(credentials);
+        };
 
         // Ctrl+Alt+Del
         document.getElementById('btn-cad').onclick = () => { if (rfb) rfb.sendCtrlAltDel(); };
 
+        document.getElementById('btn-reconnect').onclick = () => { if (!rfb) connect(); };
+        const toolbar = document.getElementById('toolbar');
+        new ResizeObserver(() => {
+            document.documentElement.style.setProperty('--toolbar-height', toolbar.offsetHeight + 'px');
+        }).observe(toolbar);
+
         // Disconnect
         document.getElementById('btn-disconnect').onclick = () => { if (rfb) rfb.disconnect(); };
 
-        // Fit Screen toggle
+        // Fit-to-window toggle
         document.getElementById('btn-scale').onclick = function() {
             cssScaleActive = !cssScaleActive;
             this.classList.toggle('active', cssScaleActive);
+            this.setAttribute('aria-pressed', String(cssScaleActive));
             applyScale();
         };
 
@@ -392,7 +1534,15 @@
         document.getElementById('btn-viewonly').onclick = function() {
             viewOnlyActive = !viewOnlyActive;
             this.classList.toggle('active', viewOnlyActive);
+            this.setAttribute('aria-pressed', String(viewOnlyActive));
             if (rfb) rfb.viewOnly = viewOnlyActive;
+            sessionButton.disabled = viewOnlyActive || rfb?._rfbConnectionState !== 'connected';
+            if (sessionButton.disabled && sessionDialog.open) sessionDialog.close();
+            fileButton.disabled = !builtinHttps || viewOnlyActive || rfb?._rfbConnectionState !== 'connected';
+            if (viewOnlyActive && transfer) {
+                finishTransfer(tr("Transfer canceled after switching to view-only mode."));
+                rfb.disconnect();
+            }
         };
 
         // Fullscreen
@@ -406,26 +1556,25 @@
             }
         };
         document.addEventListener('fullscreenchange', () => {
-            document.getElementById('btn-fullscreen').classList.toggle('active', !!document.fullscreenElement);
+            const control = document.getElementById('btn-fullscreen');
+            control.classList.toggle('active', Boolean(document.fullscreenElement));
+            control.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
         });
 
-        // Clipboard panel
-        document.getElementById('btn-clipboard').onclick = function() {
-            document.getElementById('clipboard-panel').classList.toggle('open');
-            document.getElementById('keys-panel').classList.remove('open');
-            this.classList.toggle('active');
-        };
+        function toggleToolPanel(requested) {
+            for (const tool of ['keys', 'clipboard']) {
+                const panel = document.getElementById(tool + '-panel');
+                const open = tool === requested && !panel.classList.contains('open');
+                panel.classList.toggle('open', open);
+                document.getElementById('btn-' + tool).setAttribute('aria-expanded', String(open));
+            }
+        }
+        document.getElementById('btn-clipboard').onclick = () => toggleToolPanel('clipboard');
         document.getElementById('clipboard-send').onclick = () => {
             if (rfb) rfb.clipboardPasteFrom(document.getElementById('clipboard-text').value);
         };
 
-        // Keys panel
-        document.getElementById('btn-keys').onclick = function() {
-            document.getElementById('keys-panel').classList.toggle('open');
-            document.getElementById('clipboard-panel').classList.remove('open');
-            this.classList.toggle('active');
-            document.getElementById('btn-clipboard').classList.remove('active');
-        };
+        document.getElementById('btn-keys').onclick = () => toggleToolPanel('keys');
 
         document.querySelectorAll('.key-btn').forEach(btn => {
             btn.onclick = () => {
