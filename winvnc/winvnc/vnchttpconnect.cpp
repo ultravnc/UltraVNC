@@ -801,8 +801,16 @@ static void BridgeWebSocketToRFB(VSocket* clientSocket, vncServer* server)
 
 	if (h1 && h2) {
 		HANDLE handles[2] = { h1, h2 };
-		// Wait for either direction to fail.
-		DWORD waitResult = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+		// A server-side ping is independent of background-tab timer throttling.
+		// Browser WebSocket implementations answer it without JavaScript.
+		while (WaitForMultipleObjects(2, handles, FALSE, 15000) == WAIT_TIMEOUT) {
+			if (!TryEnterCriticalSection(&ctx.sendLock))
+				continue;
+			const BOOL sent = WebSocketSendFrame(clientSocket, 0x09, nullptr, 0);
+			LeaveCriticalSection(&ctx.sendLock);
+			if (!sent)
+				break;
+		}
 		// Force the other direction out of its read by shutting both sockets down.
 		clientSocket->Shutdown();
 		rfbSocket->Shutdown();
