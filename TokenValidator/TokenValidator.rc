@@ -1,4 +1,4 @@
-// Microsoft Visual C++ generated resource script.
+﻿// Microsoft Visual C++ generated resource script.
 //
 #include "TokenRes.h"
 
@@ -50,6 +50,35 @@ BEGIN
     DEFPUSHBUTTON   "OK",IDOK,306,246,50,14
     PUSHBUTTON      "Cancel",IDCANCEL,360,246,50,14
 END
+
+#pragma code_page(65001)
+IDD_TVMANAGER_ZHTW DIALOGEX 0, 0, 450, 274
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "UltraVNC 權杖管理員"
+FONT 11, "MS Shell Dlg", 400, 0, 0x0
+BEGIN
+    LTEXT           "使用者（&U）：",IDC_STATIC,7,7,30,8
+    LISTBOX         IDC_TV_USER_LIST,7,18,160,170,LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "使用者名稱（&N）：",IDC_STATIC,7,195,72,8
+    EDITTEXT        IDC_TV_USERNAME,81,193,86,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "新增（&A）",IDC_TV_ADD,7,210,68,16
+    PUSHBUTTON      "移除（&R）",IDC_TV_REMOVE,80,210,68,16
+    PUSHBUTTON      "重設 TOTP（&T）",IDC_TV_RESET,153,210,86,16
+    PUSHBUTTON      "顯示 QR 碼（&S）",IDC_TV_SHOWQR,244,210,90,16
+    PUSHBUTTON      "清除 TOTP（&O）",IDC_TV_DELTOTP,339,210,104,16
+    CONTROL         "",IDC_TV_QR_IMAGE,"Static",SS_BITMAP | SS_CENTERIMAGE | WS_BORDER | WS_TABSTOP,180,18,263,170
+    LTEXT           "設定用 URI：",IDC_STATIC,180,195,60,8
+    EDITTEXT        IDC_TV_URI,245,193,198,12,ES_AUTOHSCROLL | ES_READONLY
+    LTEXT           "密碼（&P）：",IDC_STATIC,7,230,70,8
+    EDITTEXT        IDC_TV_PASSWORD,81,228,86,12,ES_PASSWORD | ES_AUTOHSCROLL
+    PUSHBUTTON      "設定密碼（&W）",IDC_TV_SETPASS,172,230,80,16
+    PUSHBUTTON      "測試密碼（&E）",IDC_TV_TESTPASS,257,230,86,16
+    PUSHBUTTON      "清除密碼（&C）",IDC_TV_DELPASS,348,230,95,16
+    LTEXT           "",IDC_TV_FACTORS,7,252,290,10
+    DEFPUSHBUTTON   "確定",IDOK,309,251,64,16
+    PUSHBUTTON      "取消",IDCANCEL,379,251,64,16
+END
+#pragma code_page(1252)
 
 /////////////////////////////////////////////////////////////////////////////
 //

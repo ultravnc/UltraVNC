@@ -17,6 +17,7 @@
 #define IDC_TV_FACTORS                  1013
 #define IDC_TV_DELTOTP                  1014
 #define IDD_TVMANAGER                   2000
+#define IDD_TVMANAGER_ZHTW              2002
 #define IDI_TOKENMANAGER                2001
 #define IDC_STATIC                      -1
 

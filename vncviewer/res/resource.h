@@ -699,6 +699,7 @@
 #define IDS_N12                         50320
 #define IDS_N13                         50321
 #define IDS_N14                         50322
+#define IDS_VIEWER_PRODUCT_NAME         50420
 #define IDS_LANGUAGE_NAME               50323
 #define IDS_I4                          50324
 #define IDS_TAB_ENCODERS                50400

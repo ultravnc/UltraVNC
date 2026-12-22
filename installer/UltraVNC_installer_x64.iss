@@ -17,7 +17,11 @@
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 VersionInfoVersion={#MyAppVersion}
+#ifdef TraditionalChineseEdition
+AppVerName={#MyAppName} {#MyAppVersion} 繁體中文版
+#else
 AppVerName={#MyAppName} {#MyAppVersion}
+#endif
 
 
 AppPublisher={#MyAppPublisher}
@@ -42,7 +46,12 @@ OutputDir=setupfile
 OutputBaseFilename=UltraVNC_{#MyAppOutputVersion}_x64_Setup
 UserInfoPage=false
 ShowLanguageDialog=yes
+#ifdef TraditionalChineseEdition
+LanguageDetectionMethod=none
+UsePreviousLanguage=no
+#else
 LanguageDetectionMethod=uilanguage
+#endif
 AllowUNCPath=false
 WindowShowCaption=false
 WindowStartMaximized=false
@@ -71,12 +80,41 @@ ArchitecturesAllowed=x64
 UninstallIconFile={app}\winvnc.exe
 
 [Languages]
+Name: zhtw; MessagesFile: "ChineseTraditional.isl"
 Name: en; MessagesFile: compiler:Default.isl
 Name: de; MessagesFile: compiler:Languages\german.isl
 Name: fr; MessagesFile: compiler:Languages\french.isl
 Name: it; MessagesFile: compiler:Languages\italian.isl
 
 [CustomMessages]
+zhtw.StopExistingFailed=無法停止既有的 UltraVNC Server。請停止 UltraVNC 服務或結束 winvnc.exe，再按下一步重試。
+en.StopExistingFailed=The existing UltraVNC Server could not be stopped. Stop the UltraVNC service or close winvnc.exe, then try again.
+zhtw.firewall=正在設定 Windows 防火牆…
+zhtw.LaunchProgram=安裝完成後啟動 UltraVNC
+zhtw.FullInstall=完整安裝
+zhtw.CustomInstall=自訂安裝
+zhtw.RepeaterInstall=只安裝中繼器
+zhtw.UpgradeInstall=升級
+zhtw.ServerOnly=只安裝 UltraVNC 伺服器
+zhtw.ServerOnlyS=只安裝 UltraVNC 伺服器（無聲模式）
+zhtw.ViewerOnly=只安裝 UltraVNC 檢視器
+zhtw.InstallService=將 %1 註冊為系統服務
+zhtw.ServerConfig=伺服器設定：
+zhtw.StartService=啟動或重新啟動 %1 服務
+zhtw.CreateDesktopIcons=建立 %1 桌面捷徑
+zhtw.Starting=正在啟動 %1 服務…
+zhtw.Stopping=正在停止 %1 服務…
+zhtw.Removing=正在移除 %1 服務…
+zhtw.Registering=正在註冊 %1 服務…
+zhtw.Passwd=正在檢查初始密碼…
+zhtw.IsDonateAndMailDonateHint=支持 UltraVNC
+zhtw.AddingTrustedPublisher=正在加入受信任的發行者…
+zhtw.InstallingVirtualDriver=正在安裝虛擬顯示器驅動程式…
+zhtw.UninstallingVirtualDriver=正在解除安裝虛擬顯示器驅動程式…
+zhtw.RemovingTrustedPublisher=正在移除受信任的發行者…
+zhtw.AddVirtualMonitorDriverWin10=安裝虛擬顯示器驅動程式（Windows 10／11）
+zhtw.ShowLatestVersions=查看最新版本
+zhtw.AssocFileExtension=將 %2 檔案與 %1 建立關聯
 
 en.firewall=Configuring Windows firewall...
 en.LaunchProgram=Start UltraVNC after finishing installation
@@ -217,7 +255,11 @@ Source: "download\isxdl.dll"; Flags: dontcopy
 Source: "icon\UltraVNC.ico"; Flags: dontcopy
 Source: "bmp\WizModernSmallImage-IS.bmp"; Flags: dontcopy
 
+#ifdef TraditionalChineseEdition
+Source: "Stop-UltraVNC.ps1"; Flags: dontcopy; Components: UltraVNC_Server
+#else
 Source: "helper/check_install.exe"; Flags: dontcopy; Components: UltraVNC_Server; BeforeInstall: StopVNC_S
+#endif
 
 Source: "text\Changes.txt"; DestDir: "{app}"
 Source: "text\Licence.txt"; DestDir: "{app}"
@@ -258,7 +300,7 @@ Source: "64\xp\createpassword.exe"; DestDir: "{app}"; Flags: ignoreversion resta
 ;Source: "64\xp\uvnc_settings.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace; MinVersion: 0,5.01; Components: UltraVNC_Server
 Source: "64\xp\testauth.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace; MinVersion: 0,5.01; Components: UltraVNC_Server
 ;Source: "preconfig\ultravnc.ini"; DestDir: "{app}"; Flags: onlyifdoesntexist; MinVersion: 0,5.01; Components: UltraVNC_Server
-Source: "64\xp\languages\*.dll"; DestDir: "{app}\languages\"; Flags: ignoreversion restartreplace; MinVersion: 0,5.01; Components: UltraVNC_Viewer
+Source: "64\xp\languages\*.dll"; DestDir: "{app}\languages\"; Flags: ignoreversion restartreplace; MinVersion: 0,5.01; Components: UltraVNC_Viewer UltraVNC_Server
 
 
 ; Vista doesn't have a sas.dll
@@ -327,10 +369,18 @@ UseAbsolutePaths=true
 [ThirdParty]
 CompileLogMethod=append
 
+
+[INI]
+Filename: "{commonappdata}\UltraVNC\ultravnc.ini"; Section: "admin"; Key: "Language"; String: "zhtw"; Components: UltraVNC_Server; Languages: zhtw
+Filename: "{app}\options.vnc"; Section: "options"; Key: "Language"; String: "zhtw"; Components: UltraVNC_Viewer; Check: ExistingViewerOptions; Languages: zhtw
+Filename: "{userappdata}\UltraVNC\options.vnc"; Section: "options"; Key: "Language"; String: "zhtw"; Components: UltraVNC_Viewer; Check: not ExistingViewerOptions; Languages: zhtw
+
 [Code]
 var
 SelectedTasks: String;
+#ifndef TraditionalChineseEdition
 ConCont: Integer;
+#endif
 Fullpassword: STring;
 
 // Importing LoadSkin API from ISSkin.DLL
@@ -343,6 +393,7 @@ Fullpassword: STring;
 function ShowWindow(hWnd: Integer; uType: Integer): Integer;
 external 'ShowWindow@user32.dll stdcall';
 
+#ifndef TraditionalChineseEdition
 //Preinstall is needed to make sure no service
 // is running
 function Can_cont(): Boolean;
@@ -380,6 +431,8 @@ begin
 end;
 
 
+#endif
+
 function IsTaskChecked(Taskname: String): Boolean;
 begin
   Log('SelectedTasks='+SelectedTasks);
@@ -396,6 +449,11 @@ begin
       Result := true;
   end;
   end;
+end;
+
+function ExistingViewerOptions: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\options.vnc'));
 end;
 
 function InitializeSetup(): Boolean;
@@ -538,10 +596,42 @@ begin
   end;
 end;
 
+#ifdef TraditionalChineseEdition
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  PreviousInstall, Params: String;
+  ExitCode: Integer;
+begin
+  Result := SecureSharedConfigDir;
+  if (Result <> '') or (not WizardIsComponentSelected('UltraVNC_Server')) then
+    Exit;
+  PreviousInstall := '';
+  RegQueryStringValue(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Ultravnc2_is1',
+    'InstallLocation', PreviousInstall);
+  if PreviousInstall = '' then
+    RegQueryStringValue(HKLM32, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Ultravnc2_is1',
+      'InstallLocation', PreviousInstall);
+  ExtractTemporaryFile('Stop-UltraVNC.ps1');
+  Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{tmp}\Stop-UltraVNC.ps1') + '" -InstallPath "' +
+    AddBackslash(ExpandConstant('{app}')) + '."';
+  if PreviousInstall <> '' then
+    Params := Params + ' -PreviousInstallPath "' + AddBackslash(PreviousInstall) + '."';
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Params, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+  begin
+    Result := CustomMessage('StopExistingFailed');
+    Exit;
+  end;
+  if ExitCode <> 0 then
+    Result := CustomMessage('StopExistingFailed');
+end;
+#else
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := SecureSharedConfigDir;
 end;
+#endif
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
@@ -743,6 +833,7 @@ begin
 end;
 
 [Dirs]
+Name: "{userappdata}\UltraVNC"; Components: UltraVNC_Viewer; Check: not ExistingViewerOptions; Languages: zhtw
 
 [InnoIDE_Settings]
 LogFileOverwrite=false
