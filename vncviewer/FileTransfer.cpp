@@ -607,8 +607,9 @@ void FileTransfer::ProcessFileTransferMsg(void)
 	// A file is received from the server.
 	case rfbFileHeader:
 		if (rfbFileHeaderRequested) {
-			ReceiveFiles(Swap32IfLE(ft.size), Swap32IfLE(ft.length));
+			// A declined file can queue its successor inside the handler.
 			rfbFileHeaderRequested = false;
+			ReceiveFiles(Swap32IfLE(ft.size), Swap32IfLE(ft.length));
 		}
 		break;
 
@@ -624,8 +625,9 @@ void FileTransfer::ProcessFileTransferMsg(void)
 	// A ack or nack is received from the server.
 	case rfbFileAcceptHeader:
 		if (rfbFileTransferOfferRequested) {
-			SendFiles(Swap32IfLE(ft.size), Swap32IfLE(ft.length));
+			// A declined file can queue its successor inside the handler.
 			rfbFileTransferOfferRequested = false;
+			SendFiles(Swap32IfLE(ft.size), Swap32IfLE(ft.length));
 		}
 		break;
 
@@ -935,7 +937,7 @@ bool FileTransfer::OfferNextFile()
 	HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
 
 	// If one more file has to be sent, offer it !
-	if (m_iFile != m_FilesList.end() && !m_fAbort)
+	while (m_iFile != m_FilesList.end() && !m_fAbort)
 	{
 		// Retrieve Unicode filename from lParam
 		LVITEMW ItemW;
@@ -982,10 +984,14 @@ bool FileTransfer::OfferNextFile()
 		char szSrcFile[MAX_PATH * 4];
 		WideCharToMultiByte(CP_ACP, 0, szSrcFileW, -1, szSrcFile, MAX_PATH * 4, NULL, NULL);
 
-		if (!OfferLocalFile(szSrcFile))
-		   SendFiles(-1, 0);
+		if (OfferLocalFile(szSrcFile))
+			return true;
+		// Skip unreadable sources without growing the call stack.
+		m_nFilesTransfered++;
+		SetGlobalCount();
+		++m_iFile;
 	}
-	else // All the files have been processed and hopefully received
+	// All the files have been processed and hopefully received
 	{
 		// In headless mode, close dialog after completion
 		if (g_fHeadlessUpload)
@@ -4075,7 +4081,7 @@ bool FileTransfer::SendFileChunk()
 		m_pCC->CheckFileChunkBufferSize(m_nBlockSize + 1024);
 
 		int nRes = ReadFile(m_hSrcFile, m_pCC->m_filechunkbuf, m_nBlockSize, &m_dwNbBytesRead, NULL);
-		if (!nRes && m_dwNbBytesRead != 0)
+		if (!nRes)
 		{
 			m_fFileUploadError = true;
 			return false;
@@ -4218,7 +4224,7 @@ bool FileTransfer::FinishFileSending()
 	
 	if ( !m_fFileUploadError || m_fEof)
 	{
-		rfbFileTransferMsg ft;
+		rfbFileTransferMsg ft{};
 
 		ft.type = rfbFileTransfer;
 		ft.contentType = rfbEndOfFile;
