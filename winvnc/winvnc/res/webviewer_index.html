@@ -789,7 +789,7 @@
             fileProgress.value = total === 0 ? 1 : value;
             fileProgress.hidden = false;
             fileCounter.hidden = false;
-            fileCounter.textContent = formatFileSize(value) + ' ／ ' + formatFileSize(total);
+            fileCounter.textContent = formatFileSize(value) + ' / ' + formatFileSize(total);
         }
 
         async function uploadFile(task) {
@@ -883,7 +883,7 @@
                 }
                 if (transfer !== task) return;
                 task.writer = null;
-                finishTransfer(tr("Saved ") + task.name + '。');
+                finishTransfer(tr("Saved ") + task.name + (useTraditionalChinese ? '。' : '.'));
             } else if (task.pending.length) {
                 const [next, ...pending] = task.pending;
                 clearTimeout(task.timer);
@@ -1045,7 +1045,7 @@
             fileCounter.hidden = true;
             updateFileForm();
             fileStatus.textContent = total > 1
-                ? tr("File ") + (total - pending.length) + '／' + total + tr(": ") + task.name
+                ? tr("File ") + (total - pending.length) + '/' + total + tr(": ") + task.name
                 : tr("Checking transfer permissions…");
             refreshFileTimeout();
             sendFileMessage(fileMessage.abort, { param: 3 });
