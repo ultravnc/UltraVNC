@@ -402,7 +402,7 @@ void OnRemoveUser(HWND hDlg)
         return;
     }
 
-    wchar_t msg[300] = {};
+    wchar_t msg[512] = {};
     swprintf_s(msg, ManagerText(hDlg, L"Remove user '%hs'? This deletes their TOTP secret, SCRAM verifier and pending session token.",
         L"要移除「%hs」嗎？這會刪除該使用者的 TOTP 密鑰、SCRAM 驗證資料與待用的工作階段權杖。"), user);
     if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -496,7 +496,7 @@ void OnClearPassword(HWND hDlg)
         return;
     }
 
-    wchar_t msg[300] = {};
+    wchar_t msg[512] = {};
     swprintf_s(msg, ManagerText(hDlg, L"Remove the SCRAM password for '%hs'? SASL authentication will stop working for this user.",
         L"要清除「%hs」的 SCRAM 密碼嗎？該使用者將無法使用 SASL 驗證。"), user);
     if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -523,7 +523,7 @@ void OnClearTotp(HWND hDlg)
         return;
     }
 
-    wchar_t msg[300] = {};
+    wchar_t msg[512] = {};
     swprintf_s(msg, ManagerText(hDlg, L"Remove only the TOTP credential for '%hs'? SCRAM and session credentials are preserved.",
         L"只清除「%hs」的 TOTP 憑證嗎？系統會保留 SCRAM 與工作階段憑證。"), user);
     if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -563,7 +563,7 @@ void OnResetUser(HWND hDlg)
         return;
     }
 
-    wchar_t msg[300] = {};
+    wchar_t msg[512] = {};
     swprintf_s(msg, ManagerText(hDlg, L"Reset the secret for '%hs'? The old QR code will stop working.",
         L"要重設「%hs」的 TOTP 密鑰嗎？原有的 QR 碼將失效。"), user);
     if (ShowManagerMessage(hDlg, msg, MB_YESNO | MB_ICONQUESTION) != IDYES)
