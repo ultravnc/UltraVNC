@@ -67,7 +67,7 @@ extern "C"
 #include "vnctouch.h"
 #define TOUCH_REGISTER_TIMER 1014
 #define TOUCH_SLEEP_TIMER 1015
-#define IDT_RECORD_TIMER 1016
+#define IDT_RECORD_TIMER 1017
 class vnctouch;
 #endif
 extern const UINT FileTransferSendPacketMessage;
@@ -884,6 +884,7 @@ private:
 	BYTE *m_recBuffer;
 	UINT m_recBufSize;
 	void ToggleRecording(HWND hwnd);
+	void UpdateRecordMenuState(bool recording);
 	void CaptureRecordFrame();
 
 

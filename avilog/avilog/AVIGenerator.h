@@ -132,7 +132,7 @@ public:
 protected:	
 	//! name of output file
 	char m_sFile[1024];
-	char mypath[1024];
+	wchar_t mypath[1024];
 	//! Frame rate 
 	DWORD m_dwRate;	
 	//! structure contains information for a single stream
@@ -151,6 +151,7 @@ private:
 	PAVISTREAM m_pStream;		
 	//! Address of the compressed video stream
 	PAVISTREAM m_pStreamCompressed; 
+	bool m_aviFileInited;
 };
 
 #endif // !defined(AFX_AVIGENERATOR_H__6BAF2E9D_3866_4779_A43B_D1B21E7E4F39__INCLUDED_)
