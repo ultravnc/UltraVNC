@@ -480,6 +480,7 @@
 #define ID_DESKTOP                      50111
 #define IDS_H33                         50111
 #define ID_TEXTCHAT                     50112
+#define ID_RECORD                       50113
 #define IDS_H34                         50112
 #define IDS_H35                         50113
 #define IDS_H36                         50114

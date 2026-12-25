@@ -560,6 +560,9 @@ void ClientConnection::Init(VNCviewerApp *pApp)
 	m_DIBbits=NULL;
 	m_DIBbitsCache=NULL;
 	m_membitmap=NULL;
+	m_pSessionRecorder=NULL;
+	m_recBuffer=NULL;
+	m_recBufSize=0;
 	m_BigToolbar=false;
 	m_proxyhost[0] = _T('\0');
 	KillEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
@@ -1534,6 +1537,7 @@ void ClientConnection::CreateDisplay()
 		AppendMenu(hsysmenu, MF_STRING, ID_DBUTTON,	sz_L18);
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 		AppendMenu(hsysmenu, MF_STRING, ID_SW, L"Take Snapshot  \tCtrl+Alt+Shift+S");
+		AppendMenu(hsysmenu, MF_STRING, ID_RECORD, L"Record Session...");
 		// AppendMenu(hsysmenu, MF_STRING, ID_BUTTON,	_T("Show Toolbar Buttons"));
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 		AppendMenu(hsysmenu, MF_STRING, ID_DINPUT,	sz_L19); // disable remote input
@@ -4967,6 +4971,11 @@ ClientConnection::~ClientConnection()
 	// Modif sf@2002 - Text Chat
 	if (m_pTextChat)
 		delete(m_pTextChat);
+
+	if (m_pSessionRecorder)
+		delete(m_pSessionRecorder);
+	if (m_recBuffer)
+		delete [] m_recBuffer;
 
 	//adzm - 2009-06-21
 	if (m_pPluginInterface) {
@@ -8693,6 +8702,10 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 						//}
 						break;
 
+					case ID_RECORD:
+						_this->ToggleRecording(hwnd);
+						break;
+
 					case ID_DESKTOP:
 						if (!_this->m_SWselect)
 						{
@@ -10005,6 +10018,10 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 					_this->RetryClipboard();
 					return 0;
 				}
+				if (wParam == IDT_RECORD_TIMER) {
+					_this->CaptureRecordFrame();
+					return 0;
+				}
 				if (wParam !=0 && _this->m_running &&  !_this->m_pFileTransfer->m_fFileTransferRunning) {
 					if (wParam == _this->m_emulate3ButtonsTimer)
 					{
@@ -11157,3 +11174,79 @@ void ClientConnection::checkParemeters()
 	}
 }
 
+
+// Session recording (.mp4 via Media Foundation, .avi via avilog)
+void ClientConnection::ToggleRecording(HWND hwnd)
+{
+	if (m_pSessionRecorder && m_pSessionRecorder->IsRecording()) {
+		KillTimer(hwnd, IDT_RECORD_TIMER);
+		int frames = m_pSessionRecorder->GetFrameCount();
+		m_pSessionRecorder->Stop();
+		TCHAR msg[256];
+		_sntprintf_s(msg, _countof(msg), _TRUNCATE, _T("Recording stopped. %d frames written."), frames);
+		MessageBox(hwnd, msg, L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONINFORMATION);
+		return;
+	}
+
+	if (!m_membitmap || !m_DIBbits) {
+		MessageBox(hwnd, L"No framebuffer to record", L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONERROR);
+		return;
+	}
+
+	TCHAR file[MAX_PATH] = _T("");
+	OPENFILENAME ofn = {};
+	ofn.lStructSize = sizeof(ofn);
+	ofn.hwndOwner = hwnd;
+	ofn.lpstrFilter = _T("MP4 video (*.mp4)\0*.mp4\0AVI video (*.avi)\0*.avi\0");
+	ofn.lpstrFile = file;
+	ofn.nMaxFile = _countof(file);
+	ofn.lpstrDefExt = _T("mp4");
+	ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+	if (!GetSaveFileName(&ofn))
+		return;
+
+	const int fps = 10;
+	SessionRecorder* rec = new SessionRecorder();
+	if (!rec->Start(file, m_si.framebufferWidth, m_si.framebufferHeight, fps)) {
+		MessageBox(hwnd, rec->GetLastError(), L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONERROR);
+		delete rec;
+		return;
+	}
+	delete m_pSessionRecorder;
+	m_pSessionRecorder = rec;
+	SetTimer(hwnd, IDT_RECORD_TIMER, 1000 / fps, NULL);
+	vnclog.Print(2, _T("Recording session to %s\n"), file);
+}
+
+void ClientConnection::CaptureRecordFrame()
+{
+	if (!m_pSessionRecorder || !m_pSessionRecorder->IsRecording() || !m_membitmap)
+		return;
+
+	const int w = m_si.framebufferWidth & ~1;
+	const int h = m_si.framebufferHeight & ~1;
+	const UINT need = (UINT)w * h * 4;
+	if (m_recBufSize < need) {
+		delete [] m_recBuffer;
+		m_recBuffer = new BYTE[need];
+		m_recBufSize = need;
+	}
+
+	BITMAPINFOHEADER bih = {};
+	bih.biSize = sizeof(BITMAPINFOHEADER);
+	bih.biWidth = w;
+	bih.biHeight = m_pSessionRecorder->WantsTopDown() ? -h : h;
+	bih.biPlanes = 1;
+	bih.biBitCount = 32;
+	bih.biCompression = BI_RGB;
+
+	{
+		omni_mutex_lock l(m_bitmapdcMutex);
+		HDC screen = GetDC(NULL);
+		BITMAPINFO bi = {};
+		memcpy(&bi.bmiHeader, &bih, sizeof(bih));
+		GetDIBits(screen, m_membitmap, 0, h, m_recBuffer, &bi, DIB_RGB_COLORS);
+		ReleaseDC(NULL, screen);
+	}
+	m_pSessionRecorder->AddFrame(m_recBuffer);
+}
