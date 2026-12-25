@@ -22,6 +22,7 @@
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfreadwrite.lib")
 #pragma comment(lib, "mfuuid.lib")
+#pragma comment(lib, "ole32.lib")
 
 template <class T> static void SafeReleaseMF(T** ppT)
 {
@@ -32,7 +33,7 @@ template <class T> static void SafeReleaseMF(T** ppT)
 }
 
 SessionRecorder::SessionRecorder()
-	: m_recording(false), m_useMf(false), m_mfStarted(false), m_width(0), m_height(0),
+	: m_recording(false), m_useMf(false), m_mfStarted(false), m_comInited(false), m_width(0), m_height(0),
 	  m_fps(0), m_frames(0), m_sampleTime(0), m_sinkWriter(NULL),
 	  m_streamIndex(0), m_aviGen(NULL)
 {
@@ -55,7 +56,8 @@ bool SessionRecorder::Start(LPCTSTR path, int width, int height, int fps)
 	m_error[0] = 0;
 	m_frames = 0;
 	m_sampleTime = 0;
-	if (!path || !*path || width <= 0 || height <= 0 || fps < 1) {
+	if (!path || !*path || width < 2 || height < 2 || fps < 1 ||
+		(width & ~1) > MAXLONG / 4 / (height & ~1)) {
 		Fail(_T("Invalid recorder parameters"), ERROR_INVALID_PARAMETER);
 		return false;
 	}
@@ -75,8 +77,15 @@ bool SessionRecorder::Start(LPCTSTR path, int width, int height, int fps)
 
 bool SessionRecorder::StartMp4(LPCTSTR path, int width, int height, int fps)
 {
+	HRESULT coHr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+	m_comInited = SUCCEEDED(coHr);
+	if (FAILED(coHr) && coHr != RPC_E_CHANGED_MODE) {
+		Fail(_T("COM initialization failed"), coHr);
+		return false;
+	}
+
 	HRESULT hr = MFStartup(MF_VERSION);
-	if (FAILED(hr)) { Fail(_T("MFStartup failed"), hr); return false; }
+	if (FAILED(hr)) { Fail(_T("MFStartup failed"), hr); Stop(); return false; }
 	m_mfStarted = true;
 
 	IMFAttributes* attrs = NULL;
@@ -86,7 +95,7 @@ bool SessionRecorder::StartMp4(LPCTSTR path, int width, int height, int fps)
 		hr = MFCreateSinkWriterFromURL(path, NULL, attrs, &m_sinkWriter);
 	}
 	SafeReleaseMF(&attrs);
-	if (FAILED(hr)) { Fail(_T("Cannot create video file"), hr); MFShutdown(); m_mfStarted = false; return false; }
+	if (FAILED(hr)) { Fail(_T("Cannot create video file"), hr); Stop(); return false; }
 
 	// Output: H.264, bitrate scaled to resolution (screen content, capped).
 	IMFMediaType* outType = NULL;
@@ -105,7 +114,7 @@ bool SessionRecorder::StartMp4(LPCTSTR path, int width, int height, int fps)
 	if (SUCCEEDED(hr)) hr = outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
 	if (SUCCEEDED(hr)) hr = m_sinkWriter->AddStream(outType, &m_streamIndex);
 	SafeReleaseMF(&outType);
-	if (FAILED(hr)) { Fail(_T("Cannot configure H.264 encoder"), hr); SafeReleaseMF(&m_sinkWriter); MFShutdown(); m_mfStarted = false; return false; }
+	if (FAILED(hr)) { Fail(_T("Cannot configure H.264 encoder"), hr); Stop(); return false; }
 
 	// Input: 32bpp top-down BGRA.
 	IMFMediaType* inType = NULL;
@@ -119,16 +128,20 @@ bool SessionRecorder::StartMp4(LPCTSTR path, int width, int height, int fps)
 	if (SUCCEEDED(hr)) hr = inType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
 	if (SUCCEEDED(hr)) hr = m_sinkWriter->SetInputMediaType(m_streamIndex, inType, NULL);
 	SafeReleaseMF(&inType);
-	if (FAILED(hr)) { Fail(_T("Encoder rejected RGB32 input"), hr); SafeReleaseMF(&m_sinkWriter); MFShutdown(); m_mfStarted = false; return false; }
+	if (FAILED(hr)) { Fail(_T("Encoder rejected RGB32 input"), hr); Stop(); return false; }
 
 	hr = m_sinkWriter->BeginWriting();
-	if (FAILED(hr)) { Fail(_T("Cannot start video writer"), hr); SafeReleaseMF(&m_sinkWriter); MFShutdown(); m_mfStarted = false; return false; }
+	if (FAILED(hr)) { Fail(_T("Cannot start video writer"), hr); Stop(); return false; }
 	return true;
 }
 
 bool SessionRecorder::StartAvi(LPCTSTR path, int width, int height, int fps)
 {
 	TCHAR dirT[MAX_PATH], nameT[MAX_PATH];
+	if (_tcslen(path) >= _countof(dirT)) {
+		Fail(_T("AVI output path is too long"), ERROR_FILENAME_EXCED_RANGE);
+		return false;
+	}
 	_tcscpy_s(dirT, path);
 	TCHAR* slash = _tcsrchr(dirT, _T('\\'));
 	if (slash) {
@@ -139,8 +152,11 @@ bool SessionRecorder::StartAvi(LPCTSTR path, int width, int height, int fps)
 		_tcscpy_s(dirT, _T("."));
 	}
 	char dir[MAX_PATH], name[MAX_PATH];
-	WideCharToMultiByte(CP_UTF8, 0, dirT, -1, dir, sizeof(dir), NULL, NULL);
-	WideCharToMultiByte(CP_UTF8, 0, nameT, -1, name, sizeof(name), NULL, NULL);
+	if (WideCharToMultiByte(CP_ACP, 0, dirT, -1, dir, sizeof(dir), NULL, NULL) <= 0 ||
+		WideCharToMultiByte(CP_ACP, 0, nameT, -1, name, sizeof(name), NULL, NULL) <= 0) {
+		Fail(_T("Cannot convert AVI path"), ::GetLastError());
+		return false;
+	}
 
 	BITMAPINFOHEADER bih = {};
 	bih.biSize = sizeof(BITMAPINFOHEADER);
@@ -166,7 +182,11 @@ bool SessionRecorder::AddFrame(const BYTE* bgra)
 {
 	if (!m_recording || !bgra) return false;
 	if (!m_useMf) {
-		((CAVIGenerator*)m_aviGen)->AddFrame((BYTE*)bgra);
+		HRESULT hr = ((CAVIGenerator*)m_aviGen)->AddFrame((BYTE*)bgra);
+		if (FAILED(hr)) {
+			Fail(_T("AVI write failed"), hr);
+			return false;
+		}
 		m_frames++;
 		return true;
 	}
@@ -214,15 +234,19 @@ void SessionRecorder::Stop()
 {
 	if (m_useMf) {
 		if (m_sinkWriter) {
-			m_sinkWriter->Finalize();
+			if (m_recording)
+				m_sinkWriter->Finalize();
 			SafeReleaseMF(&m_sinkWriter);
 		}
 		if (m_mfStarted) {
 			MFShutdown();
 			m_mfStarted = false;
 		}
+		if (m_comInited) {
+			CoUninitialize();
+			m_comInited = false;
+		}
 	} else if (m_aviGen) {
-		((CAVIGenerator*)m_aviGen)->ReleaseEngine();
 		delete (CAVIGenerator*)m_aviGen;
 		m_aviGen = NULL;
 	}

@@ -34,6 +34,7 @@ extern "C" {
 
 #include <thread>
 #include <memory>
+#include <new>
 
 #include <rdr/FdInStream.h>
 #include <rdr/ZlibInStream.h>
@@ -4955,7 +4956,12 @@ ClientConnection::CloseWindows()
 }
 ClientConnection::~ClientConnection()
 {
-	
+	if (m_pSessionRecorder && m_pSessionRecorder->IsRecording()) {
+		KillTimer(m_hwndcn, IDT_RECORD_TIMER);
+		m_pSessionRecorder->Stop();
+		UpdateRecordMenuState(false);
+	}
+
 	omni_mutex_lock l(m_bitmapdcMutex);
 	if (m_hwndStatus)
 		EndDialog(m_hwndStatus,0);
@@ -10243,6 +10249,11 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 				{
 				// Remove us from the clipboard viewer chain
 				if (hwnd == _this->m_hwndcn) {
+					if (_this->m_pSessionRecorder && _this->m_pSessionRecorder->IsRecording()) {
+						KillTimer(_this->m_hwndcn, IDT_RECORD_TIMER);
+						_this->m_pSessionRecorder->Stop();
+						_this->UpdateRecordMenuState(false);
+					}
 					_this->CancelClipboardRetry();
 					RemoveClipboardFormatListener(hwnd);
 					if (_this->m_hwndNextViewer != (HWND)INVALID_HANDLE_VALUE) {
@@ -11176,20 +11187,24 @@ void ClientConnection::checkParemeters()
 
 
 // Session recording (.mp4 via Media Foundation, .avi via avilog)
+void ClientConnection::UpdateRecordMenuState(bool recording)
+{
+	HMENU hsysmenu = GetSystemMenu(m_hwndMain, FALSE);
+	if (hsysmenu)
+		ModifyMenu(hsysmenu, ID_RECORD, MF_BYCOMMAND | MF_STRING | (recording ? MF_CHECKED : MF_UNCHECKED),
+			ID_RECORD, recording ? _T("Stop Recording") : _T("Record Session..."));
+}
+
 void ClientConnection::ToggleRecording(HWND hwnd)
 {
 	if (m_pSessionRecorder && m_pSessionRecorder->IsRecording()) {
-		KillTimer(hwnd, IDT_RECORD_TIMER);
+		KillTimer(m_hwndcn, IDT_RECORD_TIMER);
 		int frames = m_pSessionRecorder->GetFrameCount();
 		m_pSessionRecorder->Stop();
+		UpdateRecordMenuState(false);
 		TCHAR msg[256];
 		_sntprintf_s(msg, _countof(msg), _TRUNCATE, _T("Recording stopped. %d frames written."), frames);
 		MessageBox(hwnd, msg, L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONINFORMATION);
-		return;
-	}
-
-	if (!m_membitmap || !m_DIBbits) {
-		MessageBox(hwnd, L"No framebuffer to record", L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONERROR);
 		return;
 	}
 
@@ -11214,7 +11229,9 @@ void ClientConnection::ToggleRecording(HWND hwnd)
 	TCHAR initialDir[MAX_PATH] = _T("");
 	if (*m_opts->m_document_folder) {
 		TCHAR expanded[MAX_PATH];
-		if (ExpandEnvironmentStrings(expandToken(m_opts->m_document_folder, hostname).c_str(), expanded, _countof(expanded)))
+		const DWORD len = ExpandEnvironmentStrings(expandToken(m_opts->m_document_folder, hostname).c_str(),
+			expanded, _countof(expanded));
+		if (len && len <= _countof(expanded))
 			_tcscpy_s(initialDir, expanded);
 	}
 
@@ -11222,7 +11239,7 @@ void ClientConnection::ToggleRecording(HWND hwnd)
 	GetLocalTime(&now);
 	TCHAR file[MAX_PATH] = _T("");
 	std::basic_string<TCHAR> prefix = *m_opts->m_prefix ? expandToken(m_opts->m_prefix, hostname) : _T("vnc");
-	_sntprintf_s(file, _countof(file), _TRUNCATE, _T("%s_%04u%02u%02u_%02u%02u%02u.mp4"),
+	_sntprintf_s(file, _countof(file), _TRUNCATE, _T("%s_%04u%02u%02u_%02u%02u%02u"),
 		prefix.c_str(), now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
 
 	OPENFILENAME ofn = {};
@@ -11231,63 +11248,152 @@ void ClientConnection::ToggleRecording(HWND hwnd)
 	ofn.lpstrFilter = _T("MP4 video (*.mp4)\0*.mp4\0AVI video (*.avi)\0*.avi\0");
 	ofn.lpstrFile = file;
 	ofn.nMaxFile = _countof(file);
-	ofn.lpstrDefExt = _T("mp4");
+	ofn.nFilterIndex = 1;
+	ofn.lpstrDefExt = NULL;
 	ofn.lpstrInitialDir = *initialDir ? initialDir : NULL;
 	ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
 	if (!GetSaveFileName(&ofn))
 		return;
-	// Remember the chosen folder for snapshots and future recordings
+	const TCHAR* ext = _tcsrchr(file, _T('.'));
+	if (!ext || (_tcsicmp(ext, _T(".mp4")) != 0 && _tcsicmp(ext, _T(".avi")) != 0)) {
+		const TCHAR* suffix = ofn.nFilterIndex == 2 ? _T(".avi") : _T(".mp4");
+		if (_tcslen(file) + _tcslen(suffix) >= _countof(file)) {
+			MessageBox(hwnd, _T("The recording file name is too long."), _T("UltraVNC Viewer - Record Session"),
+				MB_OK | MB_ICONERROR);
+			return;
+		}
+		_tcscat_s(file, suffix);
+		if (GetFileAttributes(file) != INVALID_FILE_ATTRIBUTES &&
+			MessageBox(hwnd, _T("The recording file already exists. Replace it?"),
+				_T("UltraVNC Viewer - Record Session"), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
+			return;
+	}
+
+	int width = 0, height = 0;
 	{
+		omni_mutex_lock l(m_bitmapdcMutex);
+		if (m_membitmap && m_DIBbits) {
+			width = m_si.framebufferWidth;
+			height = m_si.framebufferHeight;
+		}
+	}
+	if (!width || !height) {
+		MessageBox(hwnd, L"No framebuffer to record", L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONERROR);
+		return;
+	}
+
+	// Remember the chosen folder for snapshots and future recordings
+	if (!_tcschr(m_opts->m_document_folder, _T('%'))) {
 		TCHAR* slash = _tcsrchr(file, _T('\\'));
 		if (slash) {
-			*slash = 0;
-			_tcscpy_s(m_opts->m_document_folder, file);
-			*slash = _T('\\');
+			const size_t len = slash - file + (slash == file + 2 && file[1] == _T(':'));
+			_tcsncpy_s(m_opts->m_document_folder, file, len);
 		}
 	}
 
 	const int fps = 10;
 	SessionRecorder* rec = new SessionRecorder();
-	if (!rec->Start(file, m_si.framebufferWidth, m_si.framebufferHeight, fps)) {
+	if (!rec->Start(file, width, height, fps)) {
 		MessageBox(hwnd, rec->GetLastError(), L"UltraVNC Viewer - Record Session", MB_OK | MB_ICONERROR);
 		delete rec;
 		return;
 	}
+	if (!SetTimer(m_hwndcn, IDT_RECORD_TIMER, 1000 / fps, NULL)) {
+		delete rec;
+		MessageBox(hwnd, _T("Could not start the recording timer."), _T("UltraVNC Viewer - Record Session"),
+			MB_OK | MB_ICONERROR);
+		return;
+	}
 	delete m_pSessionRecorder;
 	m_pSessionRecorder = rec;
-	SetTimer(hwnd, IDT_RECORD_TIMER, 1000 / fps, NULL);
+	UpdateRecordMenuState(true);
 	vnclog.Print(2, _T("Recording session to %s\n"), file);
 }
 
 void ClientConnection::CaptureRecordFrame()
 {
-	if (!m_pSessionRecorder || !m_pSessionRecorder->IsRecording() || !m_membitmap)
-		return;
-
-	const int w = m_si.framebufferWidth & ~1;
-	const int h = m_si.framebufferHeight & ~1;
-	const UINT need = (UINT)w * h * 4;
-	if (m_recBufSize < need) {
-		delete [] m_recBuffer;
-		m_recBuffer = new BYTE[need];
-		m_recBufSize = need;
-	}
-
-	BITMAPINFOHEADER bih = {};
-	bih.biSize = sizeof(BITMAPINFOHEADER);
-	bih.biWidth = w;
-	bih.biHeight = m_pSessionRecorder->WantsTopDown() ? -h : h;
-	bih.biPlanes = 1;
-	bih.biBitCount = 32;
-	bih.biCompression = BI_RGB;
-
+	bool resized;
 	{
 		omni_mutex_lock l(m_bitmapdcMutex);
-		HDC screen = GetDC(NULL);
-		BITMAPINFO bi = {};
-		memcpy(&bi.bmiHeader, &bih, sizeof(bih));
-		GetDIBits(screen, m_membitmap, 0, h, m_recBuffer, &bi, DIB_RGB_COLORS);
-		ReleaseDC(NULL, screen);
+		if (!m_pSessionRecorder || !m_pSessionRecorder->IsRecording() || !m_membitmap || !m_DIBbits)
+			return;
+
+		const int w = m_si.framebufferWidth & ~1;
+		const int h = m_si.framebufferHeight & ~1;
+		resized = w != m_pSessionRecorder->GetWidth() || h != m_pSessionRecorder->GetHeight();
+		if (!resized) {
+			const UINT stride = w * 4;
+			const UINT need = stride * h;
+			if (m_recBufSize < need) {
+				BYTE* buffer = new (std::nothrow) BYTE[need];
+				if (!buffer)
+					return;
+				delete [] m_recBuffer;
+				m_recBuffer = buffer;
+				m_recBufSize = need;
+			}
+
+			const bool topDown = m_pSessionRecorder->WantsTopDown();
+			const UINT sourceStride = m_si.framebufferWidth * 4;
+			DIBSECTION dib = {};
+			if (m_myFormat.bitsPerPixel == 32 && m_myFormat.trueColour &&
+				m_myFormat.redShift == 16 && m_myFormat.greenShift == 8 && m_myFormat.blueShift == 0 &&
+				GetObject(m_membitmap, sizeof(dib), &dib) == sizeof(dib) &&
+				dib.dsBm.bmBits == m_DIBbits && dib.dsBm.bmBitsPixel == 32 &&
+				dib.dsBm.bmWidthBytes == sourceStride && dib.dsBmih.biHeight == -m_si.framebufferHeight &&
+				dib.dsBitfields[0] == 0xff0000 && dib.dsBitfields[1] == 0xff00 && dib.dsBitfields[2] == 0xff) {
+				const BYTE* source = static_cast<const BYTE*>(m_DIBbits);
+				for (int row = 0; row < h; ++row) {
+					memcpy(m_recBuffer + row * stride, source + (topDown ? row : h - 1 - row) * sourceStride, stride);
+				}
+			} else {
+				BITMAPINFO bi = {};
+				bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+				bi.bmiHeader.biWidth = w;
+				bi.bmiHeader.biHeight = topDown ? -h : h;
+				bi.bmiHeader.biPlanes = 1;
+				bi.bmiHeader.biBitCount = 32;
+				bi.bmiHeader.biCompression = BI_RGB;
+
+				HDC captureDC = CreateCompatibleDC(m_hmemdc);
+				if (!captureDC)
+					return;
+				void* bits = NULL;
+				HBITMAP bitmap = CreateDIBSection(captureDC, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+				bool captured = false;
+				if (bitmap && bits) {
+					ObjectSelector dest(captureDC, bitmap);
+					ObjectSelector source(m_hmemdc, m_membitmap);
+					captured = GetCurrentObject(captureDC, OBJ_BITMAP) == bitmap &&
+						GetCurrentObject(m_hmemdc, OBJ_BITMAP) == m_membitmap &&
+						BitBlt(captureDC, 0, 0, w, h, m_hmemdc, 0, 0, SRCCOPY) && GdiFlush();
+					if (captured)
+						memcpy(m_recBuffer, bits, need);
+				}
+				if (bitmap)
+					DeleteObject(bitmap);
+				DeleteDC(captureDC);
+				if (!captured)
+					return;
+			}
+		}
 	}
-	m_pSessionRecorder->AddFrame(m_recBuffer);
+
+	if (resized) {
+		KillTimer(m_hwndcn, IDT_RECORD_TIMER);
+		m_pSessionRecorder->Stop();
+		UpdateRecordMenuState(false);
+		vnclog.Print(0, _T("Recording stopped: remote desktop was resized\n"));
+		MessageBox(m_hwndMain, _T("Recording stopped because the remote desktop was resized."),
+			_T("UltraVNC Viewer - Record Session"), MB_OK | MB_ICONINFORMATION);
+		return;
+	}
+	if (!m_pSessionRecorder->AddFrame(m_recBuffer)) {
+		KillTimer(m_hwndcn, IDT_RECORD_TIMER);
+		m_pSessionRecorder->Stop();
+		UpdateRecordMenuState(false);
+		vnclog.Print(0, _T("Recording stopped: %s\n"), m_pSessionRecorder->GetLastError());
+		MessageBox(m_hwndMain, m_pSessionRecorder->GetLastError(), _T("UltraVNC Viewer - Record Session"),
+			MB_OK | MB_ICONERROR);
+	}
 }

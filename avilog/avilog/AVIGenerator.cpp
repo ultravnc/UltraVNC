@@ -16,12 +16,7 @@
 #include "stdafx.h"
 #include "AVIGenerator.h"
 
-#ifdef HIGH_PRECISION
-#define GetTimeFunction timeGetTime
-#pragma comment(lib, "winmm.lib")
-#else
-#define GetTimeFunction GetTickCount
-#endif
+#include <new>
 
 /*#ifdef _DEBUG
 #undef THIS_FILE
@@ -35,44 +30,55 @@ static char THIS_FILE[]=__FILE__;
 
 
 CAVIGenerator::CAVIGenerator()
-:  m_dwRate(30),
-m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
+: m_sFile{}, mypath{}, m_dwRate(30), m_bih{}, m_sError{}, tempbuffer(NULL), m_lFrame(0),
+m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL), m_aviFileInited(false)
 {
-	memset(&m_bih,0,sizeof(BITMAPINFOHEADER));
 }
 
 #ifdef _AVIGENERATOR_USE_MFC
 CAVIGenerator::CAVIGenerator(LPCSTR sFileName, CView* pView, DWORD dwRate)
-: m_sFile(sFileName), m_dwRate(dwRate),
-m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
+: CAVIGenerator()
 {
+		strcpy_s(m_sFile, sFileName);
+		m_dwRate = dwRate;
 		MakeExtAvi();
 		SetBitmapHeader(pView);
 }
 #endif
 
 CAVIGenerator::CAVIGenerator(LPCSTR sFileName, LPCSTR sPath, LPBITMAPINFOHEADER lpbih, DWORD dwRate)
-: m_dwRate(dwRate),
-m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
+: CAVIGenerator()
 {
+		m_dwRate = dwRate;
 		strcpy_s(m_sFile,sPath);
-		strcpy_s(mypath,sPath);
-		strcat_s(mypath,"\\");
-		strcat_s(mypath,"codec.cfg");
 		strcat_s(m_sFile,"\\");
 		strcat_s(m_sFile,sFileName);
 		MakeExtAvi();
 		SetBitmapHeader(lpbih);
+
+		wchar_t appData[1024];
+		const DWORD len = GetEnvironmentVariableW(L"APPDATA", appData, _countof(appData));
+		const wchar_t subdir[] = L"\\UltraVNC";
+		const wchar_t config[] = L"\\codec.cfg";
+		if (len && len + _countof(subdir) + _countof(config) - 1 <= _countof(appData)) {
+			wcscat_s(appData, subdir);
+			if (CreateDirectoryW(appData, NULL)) {
+				wcscpy_s(mypath, appData);
+			} else if (GetLastError() == ERROR_ALREADY_EXISTS) {
+				const DWORD attrs = GetFileAttributesW(appData);
+				if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY))
+					wcscpy_s(mypath, appData);
+			}
+		}
+		if (!*mypath)
+			MultiByteToWideChar(CP_ACP, 0, sPath, -1, mypath, _countof(mypath) - _countof(config));
+		if (*mypath)
+			wcscat_s(mypath, config);
 }
 
 CAVIGenerator::~CAVIGenerator()
 {
-	// Just checking that all allocated ressources have been released
-	/*ASSERT(m_pStream==NULL);
-	ASSERT(m_pStreamCompressed==NULL);
-	ASSERT(m_pAVIFile==NULL);*/
-	if (tempbuffer) delete []tempbuffer;
-	tempbuffer=NULL;
+	ReleaseEngine();
 }
 
 void CAVIGenerator::SetBitmapHeader(LPBITMAPINFOHEADER lpbih)
@@ -86,8 +92,6 @@ void CAVIGenerator::SetBitmapHeader(LPBITMAPINFOHEADER lpbih)
 	memcpy(&m_bih,lpbih, sizeof(BITMAPINFOHEADER));
 	//m_bih.biHeight=-m_bih.biHeight;
 	m_bih.biCompression=BI_RGB;
-	tempbuffer= new unsigned char[m_bih.biSizeImage];
-	m_bih.biSizeImage=0;
 }
 
 #ifdef _AVIGENERATOR_USE_MFC
@@ -120,15 +124,65 @@ void CAVIGenerator::SetBitmapHeader(CView *pView)
 }
 #endif
 
+static bool ReadCodecBlock(FILE* file, LPVOID& data, DWORD& size)
+{
+	if (fread(&size, sizeof(size), 1, file) != 1 || size > 1024 * 1024)
+		return false;
+	if (!size)
+		return true;
+	data = malloc(size);
+	return data && fread(data, 1, size, file) == size;
+}
+
+static bool ReadCodecOptions(const wchar_t* path, AVICOMPRESSOPTIONS& opts)
+{
+	FILE* file = _wfopen(path, L"rb");
+	if (!file)
+		return false;
+	AVICOMPRESSOPTIONS saved = {};
+	LPVOID format = NULL, parms = NULL;
+	DWORD formatSize = 0, parmsSize = 0;
+	const bool valid = fread(&saved, sizeof(saved), 1, file) == 1 &&
+		ReadCodecBlock(file, format, formatSize) && formatSize == saved.cbFormat &&
+		ReadCodecBlock(file, parms, parmsSize) && parmsSize == saved.cbParms;
+	fclose(file);
+	if (!valid) {
+		free(format);
+		free(parms);
+		return false;
+	}
+	opts = saved;
+	opts.lpFormat = format;
+	opts.lpParms = parms;
+	return true;
+}
+
+static void SaveCodecOptions(const wchar_t* path, const AVICOMPRESSOPTIONS& opts)
+{
+	FILE* file = _wfopen(path, L"wb");
+	if (!file)
+		return;
+	AVICOMPRESSOPTIONS saved = opts;
+	saved.lpFormat = saved.lpParms = NULL;
+	if (fwrite(&saved, sizeof(saved), 1, file) == 1 &&
+		fwrite(&opts.cbFormat, sizeof(opts.cbFormat), 1, file) == 1 &&
+		(!opts.cbFormat || fwrite(opts.lpFormat, 1, opts.cbFormat, file) == opts.cbFormat) &&
+		fwrite(&opts.cbParms, sizeof(opts.cbParms), 1, file) == 1 && opts.cbParms) {
+		fwrite(opts.lpParms, 1, opts.cbParms, file);
+	}
+	fclose(file);
+}
+
 HRESULT CAVIGenerator::InitEngine()
 {
 	AVISTREAMINFO strHdr; // information for a single stream 
-	AVICOMPRESSOPTIONS opts;
+	AVICOMPRESSOPTIONS opts = {};
 	AVICOMPRESSOPTIONS FAR * aopts[1] = {&opts};
 
 	char szBuffer[1024]="";
 	HRESULT hr;
 
+	ReleaseEngine();
 	strcpy_s(m_sError,"Ok");
 
 	// Step 0 : Let's make sure we are running on 1.1 
@@ -137,11 +191,20 @@ HRESULT CAVIGenerator::InitEngine()
 	{
 		 // oops, we are too old, blow out of here 
 		strcpy_s(m_sError,"Version of Video for Windows too old. Come on, join the 21th century!");
+		ReleaseEngine();
 		return S_FALSE;
+	}
+
+	tempbuffer = new (std::nothrow) unsigned char[m_bih.biSizeImage];
+	if (!tempbuffer) {
+		strcpy_s(m_sError, "Could not allocate the AVI frame buffer.");
+		ReleaseEngine();
+		return E_OUTOFMEMORY;
 	}
 
 	// Step 1 : initialize AVI engine
 	AVIFileInit();
+	m_aviFileInited = true;
 
 	// Step 2 : Open the movie file for writing....
 	hr = AVIFileOpenA(&m_pAVIFile,			// Address to contain the new file interface pointer
@@ -152,7 +215,7 @@ HRESULT CAVIGenerator::InitEngine()
 
 	if (hr != AVIERR_OK)
 	{
-		sprintf_s(szBuffer,"AVI Engine failed to initialize. Check filename %s.",m_sFile);
+		sprintf_s(szBuffer,"AVI Engine failed to initialize. Check filename %.800s.",m_sFile);
 		strcpy_s(m_sError,szBuffer);
 		// Check it succeded.
 		switch(hr)
@@ -174,6 +237,7 @@ HRESULT CAVIGenerator::InitEngine()
 			break;
 		}
 
+		ReleaseEngine();
 		return hr;
 	}
 
@@ -201,49 +265,18 @@ HRESULT CAVIGenerator::InitEngine()
 		{
 			strcat_s(m_sError," Read only file.");
 		}
+		ReleaseEngine();
 		return hr;
 	}
 
 
 	// Step 4: Get codec and infos about codec
-	memset(&opts, 0, sizeof(opts));
-	// Poping codec dialog
-	bool delete_needed=false;
-	{
-	FILE *file;
-	size_t size;
-	/* Read options from file */
-      file = fopen(mypath, "rb");
-      if (file == NULL) {
-        delete_needed=true;
-      }
-	  else
-	  {
-      /* read AVICOMPRESSOPTIONS struct */
-      size = fread(&opts, sizeof(AVICOMPRESSOPTIONS), 1, file);
-      /* read AVICOMPRESSOPTIONS.cbFormat */
-      size = fread(&opts.cbFormat, 4, 1, file);
-      /* read AVICOMPRESSOPTIONS.lpFormat */
-      opts.lpFormat = (void *) malloc(opts.cbFormat);
-      size = fread(opts.lpFormat, opts.cbFormat, 1, file);
-      /* read AVICOMPRESSOPTIONS.cbParms */
-      size = fread(&opts.cbParms, 4, 1, file);
-      /* read AVICOMPRESSOPTIONS.lpParms */
-      opts.lpParms = (void *) malloc(opts.cbParms);
-      size = fread(opts.lpParms, opts.cbParms, 1, file);
-      fclose(file);
-	  delete_needed=false;
-	  }
-	}
-
-	if(delete_needed)
-	{
-		delete_needed=true;
-		if (!AVISaveOptions(NULL, 0, 1, &m_pStream, (LPAVICOMPRESSOPTIONS FAR *) &aopts))
-		{
-			AVISaveOptionsFree(1,(LPAVICOMPRESSOPTIONS FAR *) &aopts);
-			return S_FALSE;
-		}
+	const bool cached = ReadCodecOptions(mypath, opts);
+	if (!cached && !AVISaveOptions(NULL, 0, 1, &m_pStream, aopts)) {
+		AVISaveOptionsFree(1, aopts);
+		strcpy_s(m_sError, "No AVI codec selected.");
+		ReleaseEngine();
+		return S_FALSE;
 	}
 
 	// Step 5:  Create a compressed stream using codec options.
@@ -251,6 +284,13 @@ HRESULT CAVIGenerator::InitEngine()
 				m_pStream, 
 				&opts, 
 				NULL);
+
+	if (cached) {
+		free(opts.lpFormat);
+		free(opts.lpParms);
+	} else if (hr != AVIERR_OK) {
+		AVISaveOptionsFree(1, aopts);
+	}
 
 	if (hr != AVIERR_OK)
 	{
@@ -269,6 +309,7 @@ HRESULT CAVIGenerator::InitEngine()
 			break;
 		}
 
+		ReleaseEngine();
 		return hr;
 	}
 
@@ -279,48 +320,20 @@ HRESULT CAVIGenerator::InitEngine()
 					m_bih.biSize +   // format size
 					m_bih.biClrUsed * sizeof(RGBQUAD));
 
+	if (!cached) {
+		if (hr == AVIERR_OK)
+			SaveCodecOptions(mypath, opts);
+		AVISaveOptionsFree(1, aopts);
+	}
 	if (hr != AVIERR_OK)
 	{
 		strcpy_s(m_sError,"AVI Compressed Stream format setting failed.");
-		// releasing memory allocated by AVISaveOptionFree
-		if (delete_needed)AVISaveOptionsFree(1,(LPAVICOMPRESSOPTIONS FAR *) &aopts);
+		ReleaseEngine();
 		return hr;
 	}
 
 	// Step 6 : Initialize step counter
 	m_lFrame=0;
-	if (delete_needed)
-	{
-		{
-			FILE *file;
-			size_t size;
-			/* Save options to file*/
-			file = fopen(mypath, "wb");
-			if (file != NULL) {
-				/* write AVICOMPRESSOPTIONS struct */
-				size = fwrite(&opts, sizeof(AVICOMPRESSOPTIONS), 1, file);
-				/* write AVICOMPRESSOPTIONS.cbFormat */
-				size = fwrite(&opts.cbFormat, 4, 1, file);
-				/* write AVICOMPRESSOPTIONS.lpFormat */
-				size = fwrite(opts.lpFormat, opts.cbFormat, 1, file);
-				/* write AVICOMPRESSOPTIONS.cbParms */
-				size = fwrite(&opts.cbParms, 4, 1, file);
-				/* write AVICOMPRESSOPTIONS.lpParms */
-				size = fwrite(opts.lpParms, opts.cbParms, 1, file);
-				fclose(file);
-				}
-		}
-		// releasing memory allocated by AVISaveOptionFree
-		AVISaveOptionsFree(1,(LPAVICOMPRESSOPTIONS FAR *) &aopts);
-	}
-	else
-	{
-		free(opts.lpFormat);
-		opts.lpFormat = NULL;
-		free(opts.lpParms);
-		opts.lpParms = NULL;
-
-	}
 	return hr;
 }
 
@@ -345,16 +358,17 @@ void CAVIGenerator::ReleaseEngine()
 	}
 
 	// Close engine
-	AVIFileExit();
+	if (m_aviFileInited) {
+		AVIFileExit();
+		m_aviFileInited = false;
+	}
 	if (tempbuffer) delete []tempbuffer;
 	tempbuffer=NULL;
 }
-DWORD oldtime=0;
 HRESULT CAVIGenerator::AddFrame(BYTE *bmBits)
 {
-	DWORD newtime = GetTimeFunction();
-	if ((newtime-oldtime)<(1000/m_dwRate)) return 0;
-	oldtime=newtime;
+	if (!m_pStreamCompressed || !tempbuffer || !bmBits)
+		return AVIERR_BADPARAM;
 	HRESULT hr;
 	int width=m_bih.biWidth*m_bih.biBitCount/8;
 	unsigned char *temp;
@@ -377,16 +391,16 @@ HRESULT CAVIGenerator::AddFrame(BYTE *bmBits)
 		NULL);
 
 	// updating frame counter
-	m_lFrame++;
+	if (SUCCEEDED(hr))
+		m_lFrame++;
 
 	return hr;
 }
 
 void CAVIGenerator::MakeExtAvi()
 {
-	
-	// finding avi
-	if( strstr(m_sFile,"avi")==NULL )
+	const size_t len = strlen(m_sFile);
+	if (len < 4 || _stricmp(m_sFile + len - 4, ".avi") != 0)
 	{
 		strcat_s(m_sFile,".avi");
 	}

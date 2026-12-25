@@ -38,6 +38,8 @@ public:
 	bool IsRecording() const { return m_recording; }
 	const TCHAR* GetLastError() const { return m_error; }
 	int GetFrameCount() const { return m_frames; }
+	int GetWidth() const { return m_width; }
+	int GetHeight() const { return m_height; }
 
 private:
 	bool StartMp4(LPCTSTR path, int width, int height, int fps);
@@ -49,6 +51,7 @@ private:
 	bool m_recording;
 	bool m_useMf;
 	bool m_mfStarted;
+	bool m_comInited;
 	int m_width;
 	int m_height;
 	int m_fps;
