@@ -554,6 +554,7 @@ typedef struct {
 #define rfbEncodingChatFileTransfer         0xFFFF8007
 #define rfbEncodingExtendedMouseButtons     0xFFFFFEC4 /* -316 */
 #define rfbEncodingHighResolutionWheel      0xFFFF8008
+#define rfbEncodingRemotePrint              0xFFFF8009
 
 // Same encoder number as in tight 
 /*

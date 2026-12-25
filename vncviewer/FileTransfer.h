@@ -16,6 +16,7 @@
 #include "ClipboardFiles.h"
 #include <atomic>
 #include <list>
+#include <deque>
 #include <string>
 #include "common/ZipUnzip/MiniZipNG.h"
 
@@ -137,7 +138,10 @@ public:
 
 	// Print job reception (server -> viewer printer, rfbFilePrintJob)
 	bool				m_fPrintJob;
-	WCHAR				m_szPrintJobPathW[MAX_PATH * 4];
+	WCHAR				m_szPrintJobPartPathW[MAX_PATH * 4];
+	unsigned long long	m_nnPrintJobDeclaredSize;
+	std::deque<std::wstring> m_printJobQueue;
+	bool				m_fPrintingJob;
 	bool				ReceivePrintJob(unsigned long lSize, UINT nLen);
 	bool				FinishPrintJobReception();
 	void				PrintPendingJob();
@@ -272,6 +276,5 @@ public:
 };
 
 #endif // FILETRANSFER_H__
-
 
 
