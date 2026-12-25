@@ -2818,6 +2818,18 @@ vncClientThread::run(void* arg)
 	m_socket->SetTimeout(settings->getIdleTimeout() * 1000);
 	vnclog.Print(LL_INTINFO, VNCLOG("authenticated connection\n"));
 
+	// Print job drop-folder watcher (server -> viewer printer)
+	if (settings->getEnablePrintJobs() && settings->getEnableFileTransfer())
+	{
+		m_client->m_hPrintJobStop = CreateEvent(NULL, TRUE, FALSE, NULL);
+		if (m_client->m_hPrintJobStop)
+		{
+			DWORD dwTId;
+			m_client->m_hPrintJobThread = CreateThread(NULL, 0,
+				vncClient::PrintJobWatcherProc, m_client, 0, &dwTId);
+		}
+	}
+
 	// Set Client Connect time
 	m_client->SetConnectTime(GetTimeFunction());
 
@@ -4762,12 +4774,19 @@ vncClientThread::run(void* arg)
 					break;
 
 					// Destination file (viewer side) is ready for reception (size > 0) or not (size = -1)
+					// rfbFilePrintJob carries the viewer's answer to a pushed print job (same format).
 				case rfbFileHeader:
+				case rfbFilePrintJob:
 				{
 					// Check if the file has been created on client side
 					if (Swap32IfLE(msg.ft.size) == -1)
 					{
 						helper::close_handle(m_client->m_hSrcFile);
+						if (m_client->m_fPrintJobSending) {
+							m_client->m_fPrintJobSending = false;
+							DeleteFileW(m_client->m_szPrintJobPathW);
+							m_client->m_szPrintJobPathW[0] = L'\0';
+						}
 						m_client->FTUploadFailureHook();
 						break;
 					}
@@ -5493,6 +5512,22 @@ vncClientThread::run(void* arg)
 		m_client->ThreadHandleCompressFolder = NULL;
 	}
 
+	if (m_client->m_hPrintJobThread) {
+		SetEvent(m_client->m_hPrintJobStop);
+		WaitForSingleObject(m_client->m_hPrintJobThread, 10000);
+		CloseHandle(m_client->m_hPrintJobThread);
+		m_client->m_hPrintJobThread = NULL;
+	}
+	if (m_client->m_hPrintJobStop) {
+		CloseHandle(m_client->m_hPrintJobStop);
+		m_client->m_hPrintJobStop = NULL;
+	}
+	if (m_client->m_fPrintJobSending) {
+		m_client->m_fPrintJobSending = false;
+		DeleteFileW(m_client->m_szPrintJobPathW);
+		m_client->m_szPrintJobPathW[0] = L'\0';
+	}
+
 	if (m_client->m_fFileDownloadRunning)
 	{
 		m_client->m_fFileDownloadError = true;
@@ -5652,6 +5687,11 @@ vncClient::vncClient() : m_clipboard(ClipboardSettings::defaultServerCaps), Send
 	m_fCompressionEnabled = false;
 	m_fFileUploadError = false;
 	m_fFileUploadRunning = false;
+
+	m_fPrintJobSending = false;
+	m_szPrintJobPathW[0] = L'\0';
+	m_hPrintJobStop = NULL;
+	m_hPrintJobThread = NULL;
 
 	// sf@2004 - Delta Transfer
 	m_lpCSBuffer = NULL;
@@ -7444,6 +7484,14 @@ void vncClient::FinishFileSending()
 		m_pCompBuff = NULL;
 	}
 
+	// Print job: the claimed .uvncprint file is removed once transferred
+	if (m_fPrintJobSending)
+	{
+		m_fPrintJobSending = false;
+		DeleteFileW(m_szPrintJobPathW);
+		m_szPrintJobPathW[0] = L'\0';
+	}
+
 	// sf@2003 - Directory Transfer trick
 	// If the transfered file is a Directory zip, we delete it locally, whatever the result of the transfer
 	if (FtFileNameStartsWith(m_szSrcFileName, rfbZipDirectoryPrefix))
@@ -8264,4 +8312,125 @@ void vncClient::SetHasMouse(bool has_mouse)
 	else {
 		simulateCursor = new SimulateCursor(hAppInstance);
 	}
+}
+
+//
+// Print job push: offer a claimed .uvncprint XPS file to the viewer.
+// Wire format mirrors rfbFileHeader (name + CARD32 sizeH). The viewer
+// answers with rfbFilePrintJob (size = file size / -1 = decline), then the
+// regular rfbFilePacket/rfbEndOfFile streaming path takes over.
+//
+void vncClient::StartPrintJobSend(const WCHAR* szPathW)
+{
+	omni_mutex_lock l(GetUpdateLock(), 103);
+
+	if (m_fFileUploadRunning || m_fFileDownloadRunning)
+	{
+		DeleteFileW(szPathW);
+		return;
+	}
+
+	m_hSrcFile = CreateFileW(szPathW, GENERIC_READ,
+		FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+		FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+	if (m_hSrcFile == INVALID_HANDLE_VALUE)
+		return;
+
+	LARGE_INTEGER fileSize;
+	if (!GetFileSizeEx(m_hSrcFile, &fileSize) || fileSize.QuadPart <= 0 || fileSize.HighPart < 0)
+	{
+		helper::close_handle(m_hSrcFile);
+		DeleteFileW(szPathW);
+		return;
+	}
+
+	WideCharToMultiByte(CP_UTF8, 0, szPathW, -1, m_szSrcFileName, sizeof(m_szSrcFileName), NULL, NULL);
+
+	rfbFileTransferMsg ft = {};
+	ft.type = rfbFileTransfer;
+	ft.contentType = rfbFilePrintJob;
+	ft.size = Swap32IfLE(fileSize.LowPart);
+	ft.length = Swap32IfLE(strlen(m_szSrcFileName));
+	m_socket->SendExactQueue((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
+	m_socket->SendExactQueue((char*)m_szSrcFileName, (const VCard)strlen(m_szSrcFileName));
+	CARD32 sizeH = Swap32IfLE(fileSize.HighPart);
+	m_socket->SendExact((char*)&sizeH, sizeof(CARD32));
+
+	wcscpy_s(m_szPrintJobPathW, szPathW);
+	m_fPrintJobSending = true;
+	vnclog.Print(LL_INTINFO, VNCLOG("Print job offered to client\n"));
+}
+
+//
+// Watches the print drop folder for .xps files and pushes them to the client.
+// The file is claimed by renaming to <name>.uvncprint so concurrent clients
+// cannot pick up the same job twice.
+//
+DWORD WINAPI vncClient::PrintJobWatcherProc(LPVOID arg)
+{
+	vncClient* client = (vncClient*)arg;
+
+	// Resolve the watched folder: setting, or %LOCALAPPDATA%\UltraVNC\PrintJobs
+	WCHAR dirW[MAX_PATH * 4] = {};
+	MultiByteToWideChar(CP_UTF8, 0, settings->getPrintJobDir(), -1, dirW, MAX_PATH * 4);
+	if (!dirW[0])
+	{
+		DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dirW, MAX_PATH * 4 - 64);
+		if (!n || n > MAX_PATH * 4 - 64)
+			return 0;
+		wcscat_s(dirW, L"\UltraVNC\PrintJobs");
+		CreateDirectoryW(dirW, NULL); // may already exist
+	}
+
+	while (WaitForSingleObject(client->m_hPrintJobStop, 3000) == WAIT_TIMEOUT)
+	{
+		WCHAR spec[MAX_PATH * 4];
+		_snwprintf_s(spec, _countof(spec), _TRUNCATE, L"%s\*.xps", dirW);
+		WIN32_FIND_DATAW fd;
+		HANDLE hFind = FindFirstFileW(spec, &fd);
+		if (hFind == INVALID_HANDLE_VALUE)
+			continue;
+
+		do
+		{
+			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				continue;
+			WCHAR path[MAX_PATH * 4];
+			_snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\%s", dirW, fd.cFileName);
+
+			// Skip files still being written: size must be stable and readable.
+			HANDLE h = CreateFileW(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+			if (h == INVALID_HANDLE_VALUE)
+				continue;
+			LARGE_INTEGER size1;
+			GetFileSizeEx(h, &size1);
+			CloseHandle(h);
+			if (size1.QuadPart <= 0 || WaitForSingleObject(client->m_hPrintJobStop, 1500) != WAIT_TIMEOUT)
+				continue;
+			h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+			if (h == INVALID_HANDLE_VALUE)
+				continue;
+			LARGE_INTEGER size2;
+			GetFileSizeEx(h, &size2);
+			CloseHandle(h);
+			if (size2.QuadPart != size1.QuadPart)
+				continue;
+
+			// Claim the job by renaming; the first client to do so owns it.
+			WCHAR claimed[MAX_PATH * 4];
+			_snwprintf_s(claimed, _countof(claimed), _TRUNCATE, L"%s.uvncprint", path);
+			if (!MoveFileW(path, claimed))
+				continue;
+
+			vnclog.Print(LL_INTINFO, VNCLOG("Print job detected\n"));
+			// Wait until any transfer in progress finishes (30s max).
+			for (int i = 0; i < 60 && client->m_fFileUploadRunning; i++)
+				if (WaitForSingleObject(client->m_hPrintJobStop, 500) != WAIT_TIMEOUT)
+					break;
+			client->StartPrintJobSend(claimed);
+		} while (FindNextFileW(hFind, &fd));
+
+		FindClose(hFind);
+	}
+	return 0;
 }

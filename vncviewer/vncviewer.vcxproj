@@ -2120,6 +2120,7 @@
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='OldCPU|x64'">_UNICODE;UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='RelIPv6|x64'">_UNICODE;UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="PrintJob.cpp" />
     <ClCompile Include="sessiondialogLoadSave.cpp" />
     <ClCompile Include="SessionDialogTabs.cpp" />
     <ClCompile Include="Snapshot.cpp" />
@@ -2409,6 +2410,7 @@
     <ClInclude Include="Natplugin.h" />
     <ClInclude Include="res\resource.h" />
     <ClInclude Include="rfb.h" />
+    <ClInclude Include="PrintJob.h" />
     <ClInclude Include="SessionDialog.h" />
     <ClInclude Include="stdhdrs.h" />
     <ClInclude Include="TextChat.h" />

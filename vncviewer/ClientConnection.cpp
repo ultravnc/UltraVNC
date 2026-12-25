@@ -86,6 +86,7 @@ extern HINSTANCE m_hInstResDLL;
 
 
 const UINT FileTransferSendPacketMessage = RegisterWindowMessage(_T("UltraVNC.Viewer.FileTransferSendPacketMessage"));
+const UINT PrintJobReceivedMessage = RegisterWindowMessage(_T("UltraVNC.Viewer.PrintJobReceived"));
 extern bool g_passwordfailed;
 bool havetobekilled=false;
 bool forcedexit=false;
@@ -9712,6 +9713,11 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 				}
 				else
 					_this->m_pFileTransfer->ProcessFileTransferMsg();
+				return 0;
+			}
+			if ((iMsg == PrintJobReceivedMessage) && (_this->m_pFileTransfer != NULL))
+			{
+				_this->m_pFileTransfer->PrintPendingJob();
 				return 0;
 			}
             // 24 March 2008 jdp

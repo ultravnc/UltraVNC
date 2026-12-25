@@ -34,6 +34,7 @@
 #include "stdhdrs.h"
 #include "vncviewer.h"
 #include "FileTransfer.h"
+#include "PrintJob.h"
 #include "ViewerBounds.h"
 #include "Exception.h"
 #include "commctrl.h"
@@ -340,6 +341,8 @@ FileTransfer::FileTransfer(VNCviewerApp *l_pApp, ClientConnection *pCC)
 	InitializeCriticalSection(&crit);
 	rfbFileHeaderRequested = false;
 	rfbFileTransferOfferRequested = false;
+	m_fPrintJob = false;
+	m_szPrintJobPathW[0] = L'\0';
 }
 
 //
@@ -611,6 +614,12 @@ void FileTransfer::ProcessFileTransferMsg(void)
 			rfbFileHeaderRequested = false;
 			ReceiveFiles(Swap32IfLE(ft.size), Swap32IfLE(ft.length));
 		}
+		break;
+
+	// Server pushes an XPS document to be printed on a local printer.
+	// Same wire format as rfbFileHeader followed by rfbFilePacket/rfbEndOfFile.
+	case rfbFilePrintJob:
+		ReceivePrintJob(Swap32IfLE(ft.size), Swap32IfLE(ft.length));
 		break;
 
 	// In response to a rfbFileTransferOffer request
@@ -3120,6 +3129,8 @@ bool FileTransfer::ReceiveFileChunk(UINT nLen, int nSize)
 bool FileTransfer::FinishFileReception()
 {
 //	vnclog.Print(0, _T("FinishFileReception\n"));
+	if (m_fPrintJob)
+		return FinishPrintJobReception();
 	if (!m_fFileDownloadRunning) return false;
 
 #if DEBUG_FT
@@ -3219,6 +3230,148 @@ bool FileTransfer::FinishFileReception()
 	// Request the next file in the list
 	RequestNextFile();
 	return true;
+}
+
+
+//
+// Receive a print job pushed by the server (rfbFilePrintJob).
+// Wire format mirrors rfbFileHeader: file name, then CARD32 sizeH.
+//
+bool FileTransfer::ReceivePrintJob(unsigned long lSize, UINT nLen)
+{
+	if (!ViewerBounds::payload(nLen))
+		throw ErrorException(L"Invalid print job name length.");
+
+	std::unique_ptr<char[]> szRemoteFileName(new char[nLen + 1]);
+	memset(szRemoteFileName.get(), 0, nLen + 1);
+	m_pCC->ReadExact(szRemoteFileName.get(), nLen);
+
+	CARD32 sizeH = 0;
+	if (!UsingOldProtocol())
+	{
+		CARD32 sizeHtmp;
+		m_pCC->ReadExact((char*)&sizeHtmp, sizeof(CARD32));
+		sizeH = Swap32IfLE(sizeHtmp);
+	}
+
+	rfbFileTransferMsg ft = {};
+	ft.type = rfbFileTransfer;
+	ft.contentType = rfbFilePrintJob;
+	ft.size = Swap32IfLE(-1); // declined by default; set to lSize when accepted
+	ft.length = 0;
+
+	auto decline = [&]() {
+		m_pCC->WriteExact((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
+		return false;
+	};
+
+	if (lSize == 0xFFFFFFFFu && sizeH == 0xFFFFFFFFu)
+		return decline();
+
+	// Only a bare .xps file name is accepted; strip the ",timestamp" suffix.
+	char* pComma = strrchr(szRemoteFileName.get(), ',');
+	if (pComma) *pComma = '\0';
+
+	WCHAR szNameW[MAX_PATH * 4];
+	MultiByteToWideChar(CP_UTF8, 0, szRemoteFileName.get(), -1, szNameW, MAX_PATH * 4);
+	const WCHAR* pBaseW = wcsrchr(szNameW, L'\\');
+	pBaseW = pBaseW ? pBaseW + 1 : szNameW;
+	if (wcschr(pBaseW, L'/') != NULL)
+		return decline();
+	const WCHAR* pExt = wcsrchr(pBaseW, L'.');
+	if (!helper::IsSafeFileNameW(pBaseW) || !pExt || _wcsicmp(pExt, L".xps") != 0)
+		return decline();
+
+	// Target: %TEMP%\UltraVNCPrint\<name>
+	WCHAR szDirW[MAX_PATH * 4];
+	DWORD nTmp = GetTempPathW(MAX_PATH * 4 - 32, szDirW);
+	if (!nTmp || nTmp > MAX_PATH * 4 - 32)
+		return decline();
+	wcscat_s(szDirW, L"UltraVNCPrint\\");
+	if (!CreateDirectoryW(szDirW, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+		return decline();
+	_snwprintf_s(m_szPrintJobPathW, _countof(m_szPrintJobPathW), _TRUNCATE, L"%s%s", szDirW, pBaseW);
+	if (wcslen(m_szPrintJobPathW) + 5 > _countof(m_szPrintJobPathW) - 1)
+		return decline();
+	wcscat_s(m_szPrintJobPathW, L".part");
+
+	WCHAR szLongW[MAX_PATH * 4 + 8];
+	_snwprintf_s(szLongW, _countof(szLongW), _TRUNCATE, L"\\\\?\\%s", m_szPrintJobPathW);
+	m_hDestFile = CreateFileW(szLongW, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+		FILE_ATTRIBUTE_NORMAL, NULL);
+	if (m_hDestFile == INVALID_HANDLE_VALUE)
+		return decline();
+
+	// Accept: mirror the rfbFileHeader ack (size field = declared file size).
+	ft.size = Swap32IfLE(lSize);
+	m_pCC->WriteExact((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
+
+	m_pCC->CheckFileChunkBufferSize(m_nBlockSize + 1024);
+	m_dwNbReceivedPackets = 0;
+	m_dwNbBytesWritten = 0;
+	m_dwTotalNbBytesWritten = 0;
+	m_dwTotalNbBytesNotReallyWritten = 0;
+	m_nPacketCount = 0;
+	m_fPacketCompressed = true;
+	m_fFileDownloadError = false;
+	m_fFileDownloadRunning = true;
+	m_fPrintJob = true;
+	m_dwStartTick = GetTickCount();
+	return true;
+}
+
+//
+// End of a print job transfer: hand the file to the UI thread for printing.
+//
+bool FileTransfer::FinishPrintJobReception()
+{
+	if (!m_fFileDownloadRunning) return false;
+	m_fFileDownloadRunning = false;
+	m_fPrintJob = false;
+	m_pCC->SetRecvTimeout(0);
+	m_pCC->SendKeepAlive(false, true);
+	SetEndOfFile(m_hDestFile);
+	FlushFileBuffers(m_hDestFile);
+	CloseHandle(m_hDestFile);
+	m_hDestFile = INVALID_HANDLE_VALUE;
+
+	if (m_fFileDownloadError)
+	{
+		WCHAR szLongW[MAX_PATH * 4 + 8];
+		_snwprintf_s(szLongW, _countof(szLongW), _TRUNCATE, L"\\\\?\\%s", m_szPrintJobPathW);
+		DeleteFileW(szLongW);
+		m_szPrintJobPathW[0] = L'\0';
+		return false;
+	}
+
+	// Rename <name>.part -> final name, then ask the UI thread to print it.
+	WCHAR szFinalW[MAX_PATH * 4];
+	wcscpy_s(szFinalW, m_szPrintJobPathW);
+	WCHAR* pPart = wcsstr(szFinalW, L".part");
+	if (pPart) *pPart = L'\0';
+	WCHAR szSrcLongW[MAX_PATH * 4 + 8], szDstLongW[MAX_PATH * 4 + 8];
+	_snwprintf_s(szSrcLongW, _countof(szSrcLongW), _TRUNCATE, L"\\\\?\\%s", m_szPrintJobPathW);
+	_snwprintf_s(szDstLongW, _countof(szDstLongW), _TRUNCATE, L"\\\\?\\%s", szFinalW);
+	if (!MoveFileExW(szSrcLongW, szDstLongW, MOVEFILE_REPLACE_EXISTING))
+	{
+		DeleteFileW(szSrcLongW);
+		m_szPrintJobPathW[0] = L'\0';
+		return false;
+	}
+	wcscpy_s(m_szPrintJobPathW, szFinalW);
+	PostMessage(m_pCC->m_hwndMain, PrintJobReceivedMessage, 0, 0);
+	return true;
+}
+
+//
+// Runs on the UI thread: prompt and print the received XPS document.
+//
+void FileTransfer::PrintPendingJob()
+{
+	if (!m_szPrintJobPathW[0])
+		return;
+	PrintJobDocument(m_pCC->m_hwndMain, m_szPrintJobPathW);
+	m_szPrintJobPathW[0] = L'\0';
 }
 
 

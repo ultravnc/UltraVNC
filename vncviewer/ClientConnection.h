@@ -68,6 +68,7 @@ extern "C"
 class vnctouch;
 #endif
 extern const UINT FileTransferSendPacketMessage;
+extern const UINT PrintJobReceivedMessage;
 
 #ifndef maximum
 #define maximum(a,b)            (((a) > (b)) ? (a) : (b))

@@ -316,6 +316,15 @@ public:
 	void FinishFileReception();
 	bool SendFileChunk();
 	void FinishFileSending();
+
+	// Print job push (server -> viewer printer). Uses the rfbFilePrintJob
+	// content type on the File Transfer channel.
+	void StartPrintJobSend(const WCHAR* szPathW);
+	static DWORD WINAPI PrintJobWatcherProc(LPVOID arg);
+	bool m_fPrintJobSending;
+	WCHAR m_szPrintJobPathW[MAX_PATH * 4];
+	HANDLE m_hPrintJobStop;
+	HANDLE m_hPrintJobThread;
 	bool GetSpecialFolderPath(int nId, char* szPath);
 	int  ZipPossibleDirectory(LPSTR szSrcFileName);
 	int  CheckAndZipDirectoryForChecksuming(LPSTR szSrcFileName);

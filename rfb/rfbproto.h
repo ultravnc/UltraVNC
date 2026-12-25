@@ -1145,6 +1145,9 @@ typedef struct _rfbFileTransferMsg {
 #define rfbFileTransferSessionStart 15 // indicates a client has the File Transfer GUI open
 #define rfbFileTransferSessionEnd   16 // indicates a client has closed the File Transfer GUI.
 #define rfbFileTransferProtocolVersion 17 // indicates File Transfer Protocol version understood by sender. contentParam is version #
+#define rfbFilePrintJob			18 // Server pushes an XPS print job to the viewer. Wire format
+								   // mirrors rfbFileHeader (name+sizeH, then ack, rfbFilePacket,
+								   // rfbEndOfFile); viewer prints instead of storing the file.
 
 								// rfbDirContentRequest client Request - content params 
 #define rfbRDirContent			1 // Request a Server Directory contents

@@ -128,6 +128,13 @@ public:
 	bool				m_fFileDownloadError;
 	char				m_szIncomingFileTime[18];
 
+	// Print job reception (server -> viewer printer, rfbFilePrintJob)
+	bool				m_fPrintJob;
+	WCHAR				m_szPrintJobPathW[MAX_PATH * 4];
+	bool				ReceivePrintJob(unsigned long lSize, UINT nLen);
+	bool				FinishPrintJobReception();
+	void				PrintPendingJob();
+
     int                 m_ServerFTProtocolVersion;
     bool                m_fServerSupportsUnicode; // true when server sent FT_PROTO_VERSION_4+
 	UINT					m_nBlockSize;
