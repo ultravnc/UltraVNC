@@ -42,7 +42,7 @@ m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
 }
 
 #ifdef _AVIGENERATOR_USE_MFC
-CAVIGenerator::CAVIGenerator(LPCTSTR sFileName, CView* pView, DWORD dwRate)
+CAVIGenerator::CAVIGenerator(LPCSTR sFileName, CView* pView, DWORD dwRate)
 : m_sFile(sFileName), m_dwRate(dwRate),
 m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
 {
@@ -51,7 +51,7 @@ m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
 }
 #endif
 
-CAVIGenerator::CAVIGenerator(LPCTSTR sFileName,LPCTSTR sPath, LPBITMAPINFOHEADER lpbih, DWORD dwRate)
+CAVIGenerator::CAVIGenerator(LPCSTR sFileName, LPCSTR sPath, LPBITMAPINFOHEADER lpbih, DWORD dwRate)
 : m_dwRate(dwRate),
 m_pAVIFile(NULL), m_pStream(NULL), m_pStreamCompressed(NULL)
 {
@@ -126,7 +126,7 @@ HRESULT CAVIGenerator::InitEngine()
 	AVICOMPRESSOPTIONS opts;
 	AVICOMPRESSOPTIONS FAR * aopts[1] = {&opts};
 
-	TCHAR szBuffer[1024]="";
+	char szBuffer[1024]="";
 	HRESULT hr;
 
 	strcpy_s(m_sError,"Ok");
@@ -144,15 +144,15 @@ HRESULT CAVIGenerator::InitEngine()
 	AVIFileInit();
 
 	// Step 2 : Open the movie file for writing....
-	hr = AVIFileOpen(&m_pAVIFile,			// Address to contain the new file interface pointer
-		       (LPCSTR)m_sFile,				// Null-terminated string containing the name of the file to open
+	hr = AVIFileOpenA(&m_pAVIFile,			// Address to contain the new file interface pointer
+		       m_sFile,				// Null-terminated string containing the name of the file to open
 		       OF_WRITE | OF_CREATE,	    // Access mode to use when opening the file. 
 		       NULL);						// use handler determined from file extension.
 											// Name your file .avi -> very important
 
 	if (hr != AVIERR_OK)
 	{
-		_tprintf(szBuffer,_T("AVI Engine failed to initialize. Check filename %s."),m_sFile);
+		sprintf_s(szBuffer,"AVI Engine failed to initialize. Check filename %s.",m_sFile);
 		strcpy_s(m_sError,szBuffer);
 		// Check it succeded.
 		switch(hr)
@@ -371,7 +371,7 @@ HRESULT CAVIGenerator::AddFrame(BYTE *bmBits)
 		m_lFrame,						// time of this frame
 		1,						// number to write
 		tempbuffer,					// image buffer
-		m_bih.biSizeImage,		// size of this frame
+		abs(m_bih.biHeight) * width,	// size of this frame
 		AVIIF_KEYFRAME,			// flags....
 		NULL,
 		NULL);
@@ -386,7 +386,7 @@ void CAVIGenerator::MakeExtAvi()
 {
 	
 	// finding avi
-	if( _tcsstr(m_sFile,"avi")==NULL )
+	if( strstr(m_sFile,"avi")==NULL )
 	{
 		strcat_s(m_sFile,".avi");
 	}

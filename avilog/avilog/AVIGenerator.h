@@ -83,10 +83,10 @@ public:
 	CAVIGenerator();
 #ifdef _AVIGENERATOR_USE_MFC
 	//! Inplace constructor with CView
-	CAVIGenerator(LPCTSTR sFileName, CView* pView, DWORD dwRate);
+	CAVIGenerator(LPCSTR sFileName, CView* pView, DWORD dwRate);
 #endif
 	//! Inplace constructor with BITMAPINFOHEADER
-	CAVIGenerator(LPCTSTR sFileName, LPCTSTR sPath,LPBITMAPINFOHEADER lpbih, DWORD dwRate);
+	CAVIGenerator(LPCSTR sFileName, LPCSTR sPath, LPBITMAPINFOHEADER lpbih, DWORD dwRate);
 	~CAVIGenerator();
 	//@}
 
@@ -116,7 +116,7 @@ public:
 	//! returns a pointer to bitmap info
 	LPBITMAPINFOHEADER GetBitmapHeader()							{	return &m_bih;};
 	//! sets the name of the ouput file (should be .avi)
-	void SetFileName(LPCTSTR _sFileName)							{	strcpy_s(m_sFile,_sFileName); MakeExtAvi();};
+	void SetFileName(LPCSTR _sFileName)							{	strcpy_s(m_sFile,_sFileName); MakeExtAvi();};
 	//! Sets FrameRate (should equal or greater than one)
 	void SetRate(DWORD dwRate)										{	m_dwRate=dwRate;};
 	//@}
@@ -124,7 +124,7 @@ public:
 	//! \name Error handling
 	//@{
 	//! returns last  error message
-	LPCTSTR GetLastErrorMessage() const								{	return m_sError;};
+	LPCSTR GetLastErrorMessage() const								{	return m_sError;};
 	//@}
 	bool read(AVICOMPRESSOPTIONS opts);
 	bool save(AVICOMPRESSOPTIONS opts);
