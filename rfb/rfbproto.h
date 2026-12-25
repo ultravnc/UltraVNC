@@ -1188,6 +1188,9 @@ typedef struct _rfbFileTransferMsg {
 #define rfbFileTransferProtocolVersion 17 // indicates File Transfer Protocol version understood by sender. contentParam is version #
 #define rfbFileTransferCapabilities 18 // File transfer capability mask in size, no payload
 #define rfbFTCapExplorerTarget      0x00000001
+#define rfbFilePrintJob			19 // Server pushes an XPS print job to the viewer. Wire format
+								   // mirrors rfbFileHeader (name+sizeH, then ack, rfbFilePacket,
+								   // rfbEndOfFile); viewer prints instead of storing the file.
 
 								// rfbDirContentRequest client Request - content params 
 #define rfbRDirContent			1 // Request a Server Directory contents
