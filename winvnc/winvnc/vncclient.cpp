@@ -2818,18 +2818,6 @@ vncClientThread::run(void* arg)
 	m_socket->SetTimeout(settings->getIdleTimeout() * 1000);
 	vnclog.Print(LL_INTINFO, VNCLOG("authenticated connection\n"));
 
-	// Print job drop-folder watcher (server -> viewer printer)
-	if (settings->getEnablePrintJobs() && settings->getEnableFileTransfer())
-	{
-		m_client->m_hPrintJobStop = CreateEvent(NULL, TRUE, FALSE, NULL);
-		if (m_client->m_hPrintJobStop)
-		{
-			DWORD dwTId;
-			m_client->m_hPrintJobThread = CreateThread(NULL, 0,
-				vncClient::PrintJobWatcherProc, m_client, 0, &dwTId);
-		}
-	}
-
 	// Set Client Connect time
 	m_client->SetConnectTime(GetTimeFunction());
 
@@ -3233,6 +3221,24 @@ vncClientThread::run(void* arg)
 
 					if (Swap32IfLE(encoding) == rfbEncodingChatFileTransfer) {
 						m_client->m_supportsChatFileTransfer = true;
+						continue;
+					}
+
+					if (Swap32IfLE(encoding) == rfbEncodingRemotePrint) {
+						if (!m_client->m_supportsRemotePrint)
+							m_client->m_supportsRemotePrint = true;
+						if (settings->getEnablePrintJobs() && settings->getEnableFileTransfer() &&
+							!m_client->m_hPrintJobThread) {
+							m_client->m_hPrintJobStop = CreateEvent(NULL, TRUE, FALSE, NULL);
+							if (m_client->m_hPrintJobStop) {
+								m_client->m_hPrintJobThread = CreateThread(NULL, 0,
+									vncClient::PrintJobWatcherProc, m_client, 0, NULL);
+								if (!m_client->m_hPrintJobThread) {
+									CloseHandle(m_client->m_hPrintJobStop);
+									m_client->m_hPrintJobStop = NULL;
+								}
+							}
+						}
 						continue;
 					}
 
@@ -4534,6 +4540,15 @@ vncClientThread::run(void* arg)
 					}
 					sizeH = Swap32IfLE(sizeHtmp);
 
+					if (m_client->m_fPrintJobSending) {
+						rfbFileTransferMsg ft = {};
+						ft.type = rfbFileTransfer;
+						ft.contentType = rfbFileAcceptHeader;
+						ft.size = Swap32IfLE(0xffffffffu);
+						m_client->cl_connected = m_socket->SendExact((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
+						break;
+					}
+
 					// Parse the FileTime. Only the exact "MM/DD/YYYY HH:MM" form is
 					// used: a longer suffix made strcpy_s fast-fail on the 18-byte field.
 					char* p = strrchr(m_client->m_szFullDestName, ',');
@@ -4778,6 +4793,10 @@ vncClientThread::run(void* arg)
 				case rfbFileHeader:
 				case rfbFilePrintJob:
 				{
+					if ((msg.ft.contentType == rfbFilePrintJob) != m_client->m_fPrintJobSending ||
+						m_client->m_fFileUploadRunning || m_client->m_hSrcFile == INVALID_HANDLE_VALUE)
+						break;
+
 					// Check if the file has been created on client side
 					if (Swap32IfLE(msg.ft.size) == -1)
 					{
@@ -5514,7 +5533,7 @@ vncClientThread::run(void* arg)
 
 	if (m_client->m_hPrintJobThread) {
 		SetEvent(m_client->m_hPrintJobStop);
-		WaitForSingleObject(m_client->m_hPrintJobThread, 10000);
+		WaitForSingleObject(m_client->m_hPrintJobThread, INFINITE);
 		CloseHandle(m_client->m_hPrintJobThread);
 		m_client->m_hPrintJobThread = NULL;
 	}
@@ -5524,6 +5543,7 @@ vncClientThread::run(void* arg)
 	}
 	if (m_client->m_fPrintJobSending) {
 		m_client->m_fPrintJobSending = false;
+		helper::close_handle(m_client->m_hSrcFile);
 		DeleteFileW(m_client->m_szPrintJobPathW);
 		m_client->m_szPrintJobPathW[0] = L'\0';
 	}
@@ -5688,6 +5708,7 @@ vncClient::vncClient() : m_clipboard(ClipboardSettings::defaultServerCaps), Send
 	m_fFileUploadError = false;
 	m_fFileUploadRunning = false;
 
+	m_supportsRemotePrint = false;
 	m_fPrintJobSending = false;
 	m_szPrintJobPathW[0] = L'\0';
 	m_hPrintJobStop = NULL;
@@ -7196,7 +7217,7 @@ bool vncClient::ReceiveFileChunk(int nLen, int nSize)
 void vncClient::FinishFileReception()
 {
 	vnclog.Print(0, _T("=== SRV: FinishFileReception CALLED ===\n"));
-	vnclog.Print(0, _T("  m_fFileDownloadRunning: %d\n"), m_fFileDownloadRunning);
+	vnclog.Print(0, _T("  m_fFileDownloadRunning: %d\n"), m_fFileDownloadRunning.load());
 	if (!m_fFileDownloadRunning)
 	{
 		vnclog.Print(0, _T("  EARLY RETURN: m_fFileDownloadRunning is FALSE\n"));
@@ -8123,9 +8144,7 @@ int  vncClient::filetransferrequestPart1(rfbClientToServerMsg msg, bool fUserOk)
 	bool fRejected = false;
 	{
 		omni_mutex_lock ll(GetUpdateLock(), 90);
-		m_fCompressionEnabled = (Swap32IfLE(msg.ft.size) == 1);
 		const UINT length = Swap32IfLE(msg.ft.length);
-		memset(m_szSrcFileName, 0, sizeof(m_szSrcFileName));
 		if (length > sizeof(m_szSrcFileName) - 2)
 		{
 			// The name is still in the stream: drain it or the stream desyncs.
@@ -8133,6 +8152,22 @@ int  vncClient::filetransferrequestPart1(rfbClientToServerMsg msg, bool fUserOk)
 				cl_connected = false;
 			return 0;
 		}
+		if (m_fPrintJobSending) {
+			if (!FtDrain(m_socket, length)) {
+				cl_connected = false;
+				return 0;
+			}
+			rfbFileTransferMsg ft = {};
+			ft.type = rfbFileTransfer;
+			ft.contentType = rfbFileHeader;
+			ft.size = Swap32IfLE(0xffffffffu);
+			CARD32 sizeH = ft.size;
+			cl_connected = m_socket->SendExactQueue((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer) &&
+				m_socket->SendExact((char*)&sizeH, sizeof(sizeH));
+			return 0;
+		}
+		m_fCompressionEnabled = (Swap32IfLE(msg.ft.size) == 1);
+		memset(m_szSrcFileName, 0, sizeof(m_szSrcFileName));
 		// Read in the Name of the file to create
 		if (!m_socket->ReadExact(m_szSrcFileName, length))
 			return 0;
@@ -8320,45 +8355,72 @@ void vncClient::SetHasMouse(bool has_mouse)
 // answers with rfbFilePrintJob (size = file size / -1 = decline), then the
 // regular rfbFilePacket/rfbEndOfFile streaming path takes over.
 //
-void vncClient::StartPrintJobSend(const WCHAR* szPathW)
+bool vncClient::StartPrintJobSend(const WCHAR* szPathW)
 {
 	omni_mutex_lock l(GetUpdateLock(), 103);
 
-	if (m_fFileUploadRunning || m_fFileDownloadRunning)
-	{
-		DeleteFileW(szPathW);
-		return;
-	}
+	if (!m_supportsRemotePrint || m_fPrintJobSending || m_fFileUploadRunning || m_fFileDownloadRunning ||
+		m_hSrcFile != INVALID_HANDLE_VALUE || m_fCompressionRunning.load() ||
+		WaitForSingleObject(m_hPrintJobStop, 0) != WAIT_TIMEOUT)
+		return false;
 
 	m_hSrcFile = CreateFileW(szPathW, GENERIC_READ,
-		FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING,
 		FILE_FLAG_SEQUENTIAL_SCAN, NULL);
 	if (m_hSrcFile == INVALID_HANDLE_VALUE)
-		return;
+		return false;
 
 	LARGE_INTEGER fileSize;
-	if (!GetFileSizeEx(m_hSrcFile, &fileSize) || fileSize.QuadPart <= 0 || fileSize.HighPart < 0)
+	if (!GetFileSizeEx(m_hSrcFile, &fileSize) || fileSize.QuadPart <= 0 || fileSize.HighPart < 0 ||
+		fileSize.QuadPart > 100LL * 1024 * 1024)
 	{
 		helper::close_handle(m_hSrcFile);
 		DeleteFileW(szPathW);
-		return;
+		return false;
 	}
 
-	WideCharToMultiByte(CP_UTF8, 0, szPathW, -1, m_szSrcFileName, sizeof(m_szSrcFileName), NULL, NULL);
+	const WCHAR* name = wcsrchr(szPathW, L'\\');
+	name = name ? name + 1 : szPathW;
+	const size_t suffixLength = _countof(L".uvncprint") - 1;
+	const size_t nameLength = wcslen(name);
+	const int wireLength = nameLength > suffixLength ?
+		WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, static_cast<int>(nameLength - suffixLength),
+			m_szSrcFileName, sizeof(m_szSrcFileName) - 1, NULL, NULL) : 0;
+	if (!wireLength) {
+		helper::close_handle(m_hSrcFile);
+		return false;
+	}
+	m_szSrcFileName[wireLength] = '\0';
+
+	if (m_lpCSBuffer != NULL) {
+		delete[] m_lpCSBuffer;
+		m_lpCSBuffer = NULL;
+	}
+	m_nCSOffset = 0;
+	m_nCSBufferSize = 0;
+	m_dwTotalNbBytesRead = 0;
+	m_fCompressionEnabled = true;
 
 	rfbFileTransferMsg ft = {};
 	ft.type = rfbFileTransfer;
 	ft.contentType = rfbFilePrintJob;
 	ft.size = Swap32IfLE(fileSize.LowPart);
-	ft.length = Swap32IfLE(strlen(m_szSrcFileName));
-	m_socket->SendExactQueue((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
-	m_socket->SendExactQueue((char*)m_szSrcFileName, (const VCard)strlen(m_szSrcFileName));
+	ft.length = Swap32IfLE(static_cast<CARD32>(wireLength));
 	CARD32 sizeH = Swap32IfLE(fileSize.HighPart);
-	m_socket->SendExact((char*)&sizeH, sizeof(CARD32));
+	m_socket->SetSendTimeout(10000);
+	const bool sent = m_socket->SendExactQueue((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer) &&
+		m_socket->SendExactQueue(m_szSrcFileName, wireLength) &&
+		m_socket->SendExact((char*)&sizeH, sizeof(sizeH));
+	m_socket->SetSendTimeout(settings->getIdleTimeout() * 1000);
+	if (!sent) {
+		helper::close_handle(m_hSrcFile);
+		return false;
+	}
 
 	wcscpy_s(m_szPrintJobPathW, szPathW);
 	m_fPrintJobSending = true;
 	vnclog.Print(LL_INTINFO, VNCLOG("Print job offered to client\n"));
+	return true;
 }
 
 //
@@ -8372,20 +8434,28 @@ DWORD WINAPI vncClient::PrintJobWatcherProc(LPVOID arg)
 
 	// Resolve the watched folder: setting, or %LOCALAPPDATA%\UltraVNC\PrintJobs
 	WCHAR dirW[MAX_PATH * 4] = {};
-	MultiByteToWideChar(CP_UTF8, 0, settings->getPrintJobDir(), -1, dirW, MAX_PATH * 4);
+	MultiByteToWideChar(CP_ACP, 0, settings->getPrintJobDir(), -1, dirW, _countof(dirW));
 	if (!dirW[0])
 	{
 		DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dirW, MAX_PATH * 4 - 64);
 		if (!n || n > MAX_PATH * 4 - 64)
 			return 0;
-		wcscat_s(dirW, L"\UltraVNC\PrintJobs");
-		CreateDirectoryW(dirW, NULL); // may already exist
+		wcscat_s(dirW, L"\\UltraVNC\\PrintJobs");
 	}
+	const int result = SHCreateDirectoryExW(NULL, dirW, NULL);
+	if (result != ERROR_SUCCESS && result != ERROR_ALREADY_EXISTS && result != ERROR_FILE_EXISTS)
+		return 0;
+
+	auto busy = [client]() {
+		return client->m_fPrintJobSending || client->m_fFileUploadRunning ||
+			client->m_fFileDownloadRunning || client->m_fCompressionRunning.load();
+	};
 
 	while (WaitForSingleObject(client->m_hPrintJobStop, 3000) == WAIT_TIMEOUT)
 	{
 		WCHAR spec[MAX_PATH * 4];
-		_snwprintf_s(spec, _countof(spec), _TRUNCATE, L"%s\*.xps", dirW);
+		if (_snwprintf_s(spec, _countof(spec), _TRUNCATE, L"%s\\*.xps", dirW) < 0)
+			return 0;
 		WIN32_FIND_DATAW fd;
 		HANDLE hFind = FindFirstFileW(spec, &fd);
 		if (hFind == INVALID_HANDLE_VALUE)
@@ -8393,41 +8463,53 @@ DWORD WINAPI vncClient::PrintJobWatcherProc(LPVOID arg)
 
 		do
 		{
-			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			if (WaitForSingleObject(client->m_hPrintJobStop, 0) != WAIT_TIMEOUT)
+				break;
+			const WCHAR* extension = wcsrchr(fd.cFileName, L'.');
+			if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) ||
+				!extension || _wcsicmp(extension, L".xps") != 0)
 				continue;
 			WCHAR path[MAX_PATH * 4];
-			_snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\%s", dirW, fd.cFileName);
+			if (_snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\\%s", dirW, fd.cFileName) < 0)
+				continue;
 
 			// Skip files still being written: size must be stable and readable.
 			HANDLE h = CreateFileW(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 			if (h == INVALID_HANDLE_VALUE)
 				continue;
 			LARGE_INTEGER size1;
-			GetFileSizeEx(h, &size1);
+			BOOL gotSize = GetFileSizeEx(h, &size1);
 			CloseHandle(h);
-			if (size1.QuadPart <= 0 || WaitForSingleObject(client->m_hPrintJobStop, 1500) != WAIT_TIMEOUT)
+			if (!gotSize || size1.QuadPart <= 0)
 				continue;
-			h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+			if (WaitForSingleObject(client->m_hPrintJobStop, 1500) != WAIT_TIMEOUT)
+				break;
+			h = CreateFileW(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 			if (h == INVALID_HANDLE_VALUE)
 				continue;
 			LARGE_INTEGER size2;
-			GetFileSizeEx(h, &size2);
+			gotSize = GetFileSizeEx(h, &size2);
 			CloseHandle(h);
-			if (size2.QuadPart != size1.QuadPart)
+			if (!gotSize || size2.QuadPart != size1.QuadPart)
 				continue;
+
+			for (int i = 0; i < 60 && busy(); ++i)
+				if (WaitForSingleObject(client->m_hPrintJobStop, 500) != WAIT_TIMEOUT)
+					break;
+			if (WaitForSingleObject(client->m_hPrintJobStop, 0) != WAIT_TIMEOUT || busy())
+				break;
 
 			// Claim the job by renaming; the first client to do so owns it.
 			WCHAR claimed[MAX_PATH * 4];
-			_snwprintf_s(claimed, _countof(claimed), _TRUNCATE, L"%s.uvncprint", path);
+			if (_snwprintf_s(claimed, _countof(claimed), _TRUNCATE, L"%s.uvncprint", path) < 0)
+				continue;
 			if (!MoveFileW(path, claimed))
 				continue;
 
 			vnclog.Print(LL_INTINFO, VNCLOG("Print job detected\n"));
-			// Wait until any transfer in progress finishes (30s max).
-			for (int i = 0; i < 60 && client->m_fFileUploadRunning; i++)
-				if (WaitForSingleObject(client->m_hPrintJobStop, 500) != WAIT_TIMEOUT)
-					break;
-			client->StartPrintJobSend(claimed);
+			if (!client->StartPrintJobSend(claimed) && GetFileAttributesW(claimed) != INVALID_FILE_ATTRIBUTES &&
+				!MoveFileW(claimed, path))
+				vnclog.Print(LL_INTERR, VNCLOG("Could not restore claimed print job (error %lu)\n"), GetLastError());
 		} while (FindNextFileW(hFind, &fd));
 
 		FindClose(hFind);

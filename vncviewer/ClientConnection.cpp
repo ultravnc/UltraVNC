@@ -4748,6 +4748,7 @@ void ClientConnection::SetFormatAndEncodings()
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingUnicodeTextChat);
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingHighResolutionWheel);
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingChatFileTransfer);
+	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingRemotePrint);
 
 	// adzm - 2010-07 - Extended clipboard
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingExtendedClipboard);
