@@ -11193,7 +11193,38 @@ void ClientConnection::ToggleRecording(HWND hwnd)
 		return;
 	}
 
+	// Default to the snapshot folder/prefix (%hostname% token and env vars expanded)
+	const TCHAR* hostname = m_host;
+	auto expandToken = [](std::basic_string<TCHAR> s, const TCHAR* host) {
+		std::basic_string<TCHAR> safe;
+		for (const TCHAR* p = host; p && *p; p++) {
+			TCHAR c = *p;
+			safe += (c < 32 || _tcschr(_T("\\/:*?\"<>|"), c)) ? _T('_') : c;
+		}
+		const TCHAR* token = _T("%hostname%");
+		const size_t tl = _tcslen(token);
+		std::basic_string<TCHAR> out;
+		for (const TCHAR* p = s.c_str(); *p;) {
+			if (_tcsnicmp(p, token, tl) == 0) { out += safe; p += tl; }
+			else out += *p++;
+		}
+		return out;
+	};
+
+	TCHAR initialDir[MAX_PATH] = _T("");
+	if (*m_opts->m_document_folder) {
+		TCHAR expanded[MAX_PATH];
+		if (ExpandEnvironmentStrings(expandToken(m_opts->m_document_folder, hostname).c_str(), expanded, _countof(expanded)))
+			_tcscpy_s(initialDir, expanded);
+	}
+
+	SYSTEMTIME now;
+	GetLocalTime(&now);
 	TCHAR file[MAX_PATH] = _T("");
+	std::basic_string<TCHAR> prefix = *m_opts->m_prefix ? expandToken(m_opts->m_prefix, hostname) : _T("vnc");
+	_sntprintf_s(file, _countof(file), _TRUNCATE, _T("%s_%04u%02u%02u_%02u%02u%02u.mp4"),
+		prefix.c_str(), now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+
 	OPENFILENAME ofn = {};
 	ofn.lStructSize = sizeof(ofn);
 	ofn.hwndOwner = hwnd;
@@ -11201,9 +11232,19 @@ void ClientConnection::ToggleRecording(HWND hwnd)
 	ofn.lpstrFile = file;
 	ofn.nMaxFile = _countof(file);
 	ofn.lpstrDefExt = _T("mp4");
+	ofn.lpstrInitialDir = *initialDir ? initialDir : NULL;
 	ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
 	if (!GetSaveFileName(&ofn))
 		return;
+	// Remember the chosen folder for snapshots and future recordings
+	{
+		TCHAR* slash = _tcsrchr(file, _T('\\'));
+		if (slash) {
+			*slash = 0;
+			_tcscpy_s(m_opts->m_document_folder, file);
+			*slash = _T('\\');
+		}
+	}
 
 	const int fps = 10;
 	SessionRecorder* rec = new SessionRecorder();
