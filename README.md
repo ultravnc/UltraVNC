@@ -66,6 +66,10 @@ PcHelpWare and uvnc2me require XP or later.
 All VNC flavors follow the RFB protocol. This common start point means that most of the VNC flavours available today "usually" talk nicely together, allowing for easy cross platform desktop sharing to occur.
 PcHelpWare and uvnc2me are not RFB compatible.
 
+#### Viewer file paste
+
+Copy files or folders in one local Explorer directory and use the Viewer's Clipboard menu to paste them. Direct Ctrl+V requires explicit opt-in for each connection. The remote folder is detected only when the peer negotiates the UltraVNC file-transfer capability. Service mode requires file-transfer user impersonation and a logged-in user's token; with impersonation disabled you must choose the remote folder manually. If Explorer is unavailable, hangs, has multiple tabs sharing the foreground window (Windows 11), or the target is outside the configured file-transfer root, choose the destination manually. Normal file-transfer permissions and overwrite prompts still apply.
+
 ---
 
 ### Remote PC Access Software

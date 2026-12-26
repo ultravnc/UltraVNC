@@ -550,6 +550,7 @@ void FileTransfer::ProcessOneFileTransferMsg()
 	// some directory data is received from the server
     case rfbFileTransferProtocolVersion:
         {
+            m_remoteFTCapabilities = 0;
             int proto_ver = ft.contentParam;
             if ((proto_ver >= FT_PROTO_VERSION_OLD) && (proto_ver <= FT_PROTO_VERSION_4))
                 m_ServerFTProtocolVersion = proto_ver;
@@ -564,6 +565,12 @@ void FileTransfer::ProcessOneFileTransferMsg()
         }
         break;
 
+	case rfbFileTransferCapabilities:
+		if (ft.length != 0 || ft.contentParam != 0)
+			throw ErrorException(L"Invalid file-transfer capabilities message.");
+		m_remoteFTCapabilities = m_fServerSupportsUnicode ? Swap32IfLE(ft.size) : 0;
+		break;
+
 	case rfbDirPacket:
 		{
 		// Strip the unicode flag to get the base content param
@@ -576,6 +583,7 @@ void FileTransfer::ProcessOneFileTransferMsg()
 		case rfbADrivesList:
 			ListRemoteDrives(hWnd, Swap32IfLE(ft.length));
 			m_fFileCommandPending = false;
+			PostMessage(hWnd, WM_APP + 2, 0, 0);
 			break;
 
 		// Server signals the folder cannot be read (permission denied, media error, etc.)
@@ -585,6 +593,13 @@ void FileTransfer::ProcessOneFileTransferMsg()
 			{
 				FinishDirectoryReception();
 				m_fFileCommandPending = false;
+			}
+			if (pasteTargetPending) {
+				pasteTargetPending = false;
+				m_fFileCommandPending = false;
+				SetDlgItemTextW(hWnd, IDC_CURR_REMOTE, L"");
+				SetStatus(FilePaste::Label(m_hInstResDLL, IDS_PASTE_CHOOSE, L"Choose a remote folder, then click Send.").data());
+				break;
 			}
 			PopulateRemoteListBox(hWnd, 0); // nLen=0 triggers the "inaccessible" UI path
 			break;
@@ -606,8 +621,10 @@ void FileTransfer::ProcessOneFileTransferMsg()
 		default: // End-of-directory marker (contentParam==0) or unknown
 			if (m_fDirectoryReceptionRunning)
 			{
+				const bool resolved = pasteTargetPending && baseParam == 0;
 				FinishDirectoryReception();
 				m_fFileCommandPending = false;
+				if (resolved && pasteDirectory[0]) PostMessage(hWnd, WM_APP + 3, 0, 0);
 			}
 			break;
 
@@ -690,6 +707,8 @@ void FileTransfer::ProcessOneFileTransferMsg()
 		{
 			// We want the viewer to be backward compatible with UltraVNC Server running the old File Transfer Protocol
             m_ServerFTProtocolVersion = FT_PROTO_VERSION_OLD; // Old permission method -> it's a <= RC18 UltraVNC Server
+			m_remoteFTCapabilities = 0;
+			m_fServerSupportsUnicode = false;
 			m_nBlockSize = 4096; // Old packet size value...
 			ShowWindow(GetDlgItem(hWnd, IDC_RENAME_B), SW_HIDE);
 
@@ -2147,8 +2166,10 @@ void FileTransfer::PopulateRemoteListBox(HWND hWnd, UINT nLen, bool fUnicodeEntr
 		m_pCC->ReadString(szPath, nLen);
 		// szPath is UTF-8 (server sends back the UTF-8 path it received).
 		// Decode to Unicode and store via SetDlgItemTextW so Chinese paths display correctly.
-		WCHAR szPathW[MAX_PATH * 4];
+		WCHAR szPathW[MAX_PATH * 4] = {};
 		MultiByteToWideChar(CP_UTF8, 0, szPath, -1, szPathW, MAX_PATH * 4);
+		if (pasteTargetPending && fUnicodeEntry && wcslen(szPathW) < MAX_PATH)
+			wcscpy_s(pasteDirectory, szPathW);
 		SetDlgItemTextW(hWnd, IDC_CURR_REMOTE, szPathW);
 	}
 
@@ -2247,6 +2268,10 @@ void FileTransfer::FinishDirectoryReception()
 
 	m_fDirectoryReceptionRunning = false;
     EnableButtons(hWnd);
+    if (pasteTargetPending) {
+        pasteTargetPending = false;
+        SetStatus(FilePaste::Label(m_hInstResDLL, IDS_PASTE_READY, L"Check the destination and click Send.").data());
+    }
     CheckButtonState(hWnd);
 
 }
@@ -4722,6 +4747,115 @@ bool FileTransfer::IsDirectoryGetIt(char* szName, int size)
 	return false;
 }
 
+// Called on the dialog thread after the normal permission and drive exchange.
+// The normal menu path only preselects items. Direct paste requires a fresh shortcut.
+void FileTransfer::PreparePaste(HWND dialog)
+{
+	if (pasteSelection.names.empty() || !m_fFTAllowed || m_fFileCommandPending) return;
+	FilePaste::Selection copied;
+	std::swap(copied, pasteSelection);
+	HWND list = GetDlgItem(dialog, IDC_LOCAL_FILELIST);
+	auto failed = [&]() {
+		ListView_SetItemState(list, -1, 0, LVIS_SELECTED);
+		SetStatus(FilePaste::Label(m_hInstResDLL, IDS_PASTE_INVALID, L"Copy the items again.").data());
+	};
+	if (copied.sequence != GetClipboardSequenceNumber() || m_pCC->m_opts->m_ViewOnly ||
+		m_pCC->m_opts->m_DisableClipboard) return failed();
+	const auto drive = GetDriveTypeW(copied.parent.substr(0, 3).c_str());
+	if (drive != DRIVE_FIXED && drive != DRIVE_REMOVABLE) return failed();
+	char legacy[MAX_PATH] = {};
+	if (!WideCharToMultiByte(CP_ACP, 0, copied.parent.c_str(), -1, legacy, MAX_PATH - 1, nullptr, nullptr))
+		return failed();
+	FTListViewClear(list);
+	SetDlgItemTextW(dialog, IDC_CURR_LOCAL, copied.parent.c_str());
+	PopulateLocalListBoxW(dialog, L"");
+	if (!IsWindow(dialog)) return;
+	wchar_t current[MAX_PATH] = {};
+	GetDlgItemTextW(dialog, IDC_CURR_LOCAL, current, MAX_PATH);
+	if (copied.parent != current || copied.sequence != GetClipboardSequenceNumber()) return failed();
+	ListView_SetItemState(list, -1, 0, LVIS_SELECTED);
+	std::vector<int> matches;
+	const int count = ListView_GetItemCount(list);
+	for (int i = 0; i < count; ++i) {
+		LVITEMW item = {};
+		item.mask = LVIF_PARAM;
+		item.iItem = i;
+		if (!SendMessageW(list, LVM_GETITEMW, 0, (LPARAM)&item) || !item.lParam ||
+			(item.lParam & FT_LPARAM_UNREADABLE)) continue;
+		const auto& name = *reinterpret_cast<const std::wstring*>(item.lParam);
+		if (!copied.names.count(name)) continue;
+		DWORD attr = GetFileAttributesW((copied.parent + name).c_str());
+		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return failed();
+		matches.push_back(i);
+	}
+	if (matches.size() != copied.names.size() || copied.sequence != GetClipboardSequenceNumber()) return failed();
+	for (int i : matches) ListView_SetItemState(list, i, LVIS_SELECTED, LVIS_SELECTED);
+	ListView_EnsureVisible(list, matches.front(), FALSE);
+	CheckButtonState(dialog);
+	SetStatus(FilePaste::Label(m_hInstResDLL, IDS_PASTE_CHOOSE, L"Choose a remote folder, then click Send.").data());
+	if (!m_fServerSupportsUnicode || UsingOldProtocol() || m_fFileCommandPending) return;
+	if (!(m_remoteFTCapabilities.load() & rfbFTCapExplorerTarget)) return;
+	char target[] = "::uvnc-explorer-v1::";
+	rfbFileTransferMsg request = {};
+	request.type = rfbFileTransfer;
+	request.contentType = rfbDirContentRequest;
+	request.contentParam = rfbRDirContent | rfbRDirContentUnicode;
+	request.length = Swap32IfLE((CARD32)(sizeof(target) - 1));
+	m_fFileCommandPending = true;
+	pasteDirectory[0] = 0;
+	pasteTargetPending = true;
+	m_pCC->WriteExactQueue((char*)&request, sz_rfbFileTransferMsg, rfbFileTransfer);
+	m_pCC->WriteExact(target, sizeof(target) - 1);
+}
+
+// The same Viewer object survives an automatic reconnect. A new session
+// must opt in again and must never inherit a previous paste gesture.
+void FileTransfer::ResetPasteSession()
+{
+	m_remoteFTCapabilities = 0;
+	pasteShortcut = false;
+	pasteKeySequence = shortcutSequence = ignoreSequence = 0;
+	pasteSelection = {};
+	directPaste = {};
+	pasteDirectory[0] = 0;
+	pasteTargetPending = false;
+}
+
+// Consume the gesture once. Never submit a changed selection, a stale
+// clipboard, a virtual folder or a path that the transfer UI would truncate.
+bool FileTransfer::CanPasteDirectly(HWND dialog)
+{
+	FilePaste::Selection expected;
+	std::swap(expected, directPaste);
+	if (!(m_remoteFTCapabilities.load() & rfbFTCapExplorerTarget) ||
+		expected.names.empty() || pasteTargetPending || !expected.sequence || !pasteShortcut || !m_fFTAllowed || m_fFileCommandPending ||
+		!m_pCC->m_running || m_pCC->m_opts->m_DisableClipboard || m_pCC->m_opts->m_ViewOnly ||
+		expected.sequence != GetClipboardSequenceNumber() || expected.sequence == ignoreSequence)
+		return false;
+	wchar_t source[MAX_PATH] = {}, dest[MAX_PATH] = {};
+	GetDlgItemTextW(dialog, IDC_CURR_LOCAL, source, MAX_PATH);
+	int len = GetDlgItemTextW(dialog, IDC_CURR_REMOTE, dest, MAX_PATH);
+	if (wcscmp(pasteDirectory, dest) || expected.parent != source || len < 3 || len >= MAX_PATH - 1 ||
+		dest[1] != L':' || dest[2] != L'\\' || dest[len-1] != L'\\' ||
+		wcspbrk(dest + 2, L":*?\"<>|/") || wcsstr(dest, L"\\..\\") || wcsstr(dest, L"\\.\\"))
+		return false;
+	HWND list = GetDlgItem(dialog, IDC_LOCAL_FILELIST);
+	if (ListView_GetSelectedCount(list) != expected.names.size()) return false;
+	for (int i = ListView_GetNextItem(list, -1, LVNI_SELECTED); i >= 0;
+		i = ListView_GetNextItem(list, i, LVNI_SELECTED)) {
+		LVITEMW item = {};
+		item.mask = LVIF_PARAM;
+		item.iItem = i;
+		if (!SendMessageW(list, LVM_GETITEMW, 0, (LPARAM)&item) || !item.lParam ||
+			(item.lParam & FT_LPARAM_UNREADABLE)) return false;
+		const auto& name = *reinterpret_cast<const std::wstring*>(item.lParam);
+		if (name.size() + len >= MAX_PATH - 8 || !expected.names.erase(name)) return false;
+		DWORD attributes = GetFileAttributesW((expected.parent + name).c_str());
+		if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+	}
+	return expected.names.empty() && expected.sequence == GetClipboardSequenceNumber();
+}
+
 int FileTransfer::DoDialog()
 {
 	extern HINSTANCE m_hInstResDLL;
@@ -4969,7 +5103,7 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			l_this->ListDrives(hWnd);
 
 			// adzm 2009-08-02 - Still list drives above in case this is incorrect, also to populate the dropdown combo
-			if (lstrlenA(l_this->m_szLastLocalPath) > 0) { 
+			if (l_this->pasteSelection.names.empty() && lstrlenA(l_this->m_szLastLocalPath) > 0) {
 				WCHAR szLastLocalPathW[MAX_PATH];
 				MultiByteToWideChar(CP_UTF8, 0, l_this->m_szLastLocalPath, -1, szLastLocalPathW, MAX_PATH);
 				if (GetFileAttributesW(szLastLocalPathW) & FILE_ATTRIBUTE_DIRECTORY) {
@@ -5030,6 +5164,15 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
             return TRUE;
 		}
 		break;
+
+	case WM_APP + 3:
+		if (_this && _this->CanPasteDirectly(hWnd))
+			SendMessage(hWnd, WM_COMMAND, MAKEWPARAM(IDC_UPLOAD_B, BN_CLICKED), (LPARAM)GetDlgItem(hWnd, IDC_UPLOAD_B));
+		return TRUE;
+
+	case WM_APP + 2:
+		if (_this) _this->PreparePaste(hWnd);
+		return TRUE;
 
 	case WM_APP + 1:
 		// Auto-setup FT dialog from command line paths, then trigger upload
