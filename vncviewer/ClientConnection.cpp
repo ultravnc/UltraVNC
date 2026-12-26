@@ -1641,6 +1641,12 @@ void ClientConnection::CreateDisplay()
 
 	// Add stuff to System menu
 	HMENU hsysmenu = GetSystemMenu(m_hwndMain, FALSE);
+	wchar_t menuText[160];
+	const auto menuLabel = [&](UINT id, const wchar_t* fallback) -> const wchar_t* {
+		if (LoadStringW(m_hInstResDLL, id, menuText, _countof(menuText)) > 0)
+			return menuText;
+		return fallback;
+	};
 	if (!m_opts->m_restricted) {
 		// Modif sf@2002
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
@@ -1649,7 +1655,7 @@ void ClientConnection::CreateDisplay()
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 		AppendMenu(hsysmenu, MF_STRING, ID_DBUTTON,	sz_L18);
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
-		AppendMenu(hsysmenu, MF_STRING, ID_SW, L"Take Snapshot  \tCtrl+Alt+Shift+S");
+		AppendMenu(hsysmenu, MF_STRING, ID_SW, menuLabel(IDS_VIEWER_SYSMENU_TAKE_SNAPSHOT, L"Take Snapshot  \tCtrl+Alt+Shift+S"));
 		// AppendMenu(hsysmenu, MF_STRING, ID_BUTTON,	_T("Show Toolbar Buttons"));
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 		AppendMenu(hsysmenu, MF_STRING, ID_DINPUT,	sz_L19); // disable remote input
@@ -1659,44 +1665,44 @@ void ClientConnection::CreateDisplay()
 
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 
-#pragma message("TODO - Localize these new menu strings!")
+
 
 		// adzm - 2010-07 - Extended clipboard
 
 		m_hPopupMenuClipboard = CreatePopupMenu();
 		{
-			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_ENABLE_CLIPBOARD,		_T("Enable Automatic Synchronization"));
+			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_ENABLE_CLIPBOARD,		menuLabel(IDS_VIEWER_SYSMENU_ENABLE_AUTOMATIC_SYNCHRONIZATION, L"Enable Automatic Synchronization"));
 			AppendMenu(m_hPopupMenuClipboard, MF_SEPARATOR, NULL, NULL);
 
 			m_hPopupMenuClipboardFormats = CreatePopupMenu();
 			{
-				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_TEXT,		_T("Text (Unicode)"));
-				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_RTF,		_T("Rich Text (RTF)"));
-				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_HTML,		_T("HTML"));
-				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_DIB,		_T("Image (Send or Request only)"));
+				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_TEXT,		menuLabel(IDS_VIEWER_SYSMENU_TEXT_UNICODE, L"Text (Unicode)"));
+				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_RTF,		menuLabel(IDS_VIEWER_SYSMENU_RICH_TEXT_RTF, L"Rich Text (RTF)"));
+				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_HTML,		menuLabel(IDS_VIEWER_SYSMENU_HTML, L"HTML"));
+				AppendMenu(m_hPopupMenuClipboardFormats, MF_STRING, ID_CLIPBOARD_DIB,		menuLabel(IDS_VIEWER_SYSMENU_IMAGE_SEND_OR_REQUEST_ONLY, L"Image (Send or Request only)"));
 			}
-			AppendMenu(m_hPopupMenuClipboard, MF_POPUP, (UINT_PTR)m_hPopupMenuClipboardFormats, _T("Automatically Synchronized Formats"));
+			AppendMenu(m_hPopupMenuClipboard, MF_POPUP, (UINT_PTR)m_hPopupMenuClipboardFormats, menuLabel(IDS_VIEWER_SYSMENU_AUTOMATICALLY_SYNCHRONIZED_FORMATS, L"Automatically Synchronized Formats"));
 			AppendMenu(m_hPopupMenuClipboard, MF_SEPARATOR, NULL, NULL);
-			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_SEND,		_T("Send All Formats Now..."));
-			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_RECV,		_T("Request All Formats Now..."));
+			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_SEND,		menuLabel(IDS_VIEWER_SYSMENU_SEND_ALL_FORMATS_NOW, L"Send All Formats Now..."));
+			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_RECV,		menuLabel(IDS_VIEWER_SYSMENU_REQUEST_ALL_FORMATS_NOW, L"Request All Formats Now..."));
 		}
-		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuClipboard, _T("Clipboard"));
+		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuClipboard, menuLabel(IDS_VIEWER_SYSMENU_CLIPBOARD, L"Clipboard"));
 
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 		m_hPopupMenuDisplay = CreatePopupMenu();
 		{
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_FULLSCREEN,		_T("Full Screen"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_FULLSCREEN,		menuLabel(IDS_VIEWER_SYSMENU_FULL_SCREEN, L"Full Screen"));
 			AppendMenu(m_hPopupMenuDisplay, MF_SEPARATOR, NULL, NULL);
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_AUTOSCALING,		_T("Auto Scaling"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_AUTOSCALING,		menuLabel(IDS_VIEWER_SYSMENU_AUTO_SCALING, L"Auto Scaling"));
 			// Modif sf@2002
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_HALFSCREEN,		_T("Half Screen"));
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_FUZZYSCREEN,		_T("Fuzzy Screen"));
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_NORMALSCREEN2,	_T("Normal Screen"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_HALFSCREEN,		menuLabel(IDS_VIEWER_SYSMENU_HALF_SCREEN, L"Half Screen"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_FUZZYSCREEN,		menuLabel(IDS_VIEWER_SYSMENU_FUZZY_SCREEN, L"Fuzzy Screen"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_NORMALSCREEN2,	menuLabel(IDS_VIEWER_SYSMENU_NORMAL_SCREEN, L"Normal Screen"));
 			AppendMenu(m_hPopupMenuDisplay, MF_SEPARATOR, NULL, NULL);
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_MAXCOLORS,		_T("Max Colors"));
-			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_256COLORS,		_T("256 Colors"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_MAXCOLORS,		menuLabel(IDS_VIEWER_SYSMENU_MAX_COLORS, L"Max Colors"));
+			AppendMenu(m_hPopupMenuDisplay, MF_STRING, ID_256COLORS,		menuLabel(IDS_VIEWER_SYSMENU_256_COLORS, L"256 Colors"));
 		}
-		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuDisplay, _T("Display"));
+		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuDisplay, menuLabel(IDS_VIEWER_SYSMENU_DISPLAY, L"Display"));
 
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
 		m_hPopupMenuKeyboard = CreatePopupMenu();
@@ -1708,36 +1714,36 @@ void ClientConnection::CreateDisplay()
 			AppendMenu(m_hPopupMenuKeyboard, MF_STRING, ID_CONN_ALTDOWN,	_T("Alt+Down"));
 			AppendMenu(m_hPopupMenuKeyboard, MF_STRING, ID_CONN_ALTUP,		_T("Alt+Up"));
 		}
-		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuKeyboard, _T("Keyboard"));
+		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuKeyboard, menuLabel(IDS_VIEWER_SYSMENU_KEYBOARD, L"Keyboard"));
 		// Top level of the window menu, so the Ctrl+Alt+Shift+V accelerator
 		// arrives as WM_SYSCOMMAND like the other window-menu commands.
-		AppendMenu(hsysmenu, MF_STRING, ID_CONN_TYPECLIPBOARD, _T("Type Clipboard as Keystrokes	Ctrl+Alt+Shift+V"));
+		AppendMenu(hsysmenu, MF_STRING, ID_CONN_TYPECLIPBOARD, menuLabel(IDS_VIEWER_SYSMENU_TYPE_CLIPBOARD_AS_KEYSTROKES, L"Type Clipboard as Keystrokes	Ctrl+Alt+Shift+V"));
 
 		// Xen VNC Proxy (xvp) VM power control
 		m_hPopupMenuXvp = CreatePopupMenu();
 		{
-			AppendMenu(m_hPopupMenuXvp, MF_STRING, ID_XVP_SHUTDOWN,	_T("Shutdown VM"));
-			AppendMenu(m_hPopupMenuXvp, MF_STRING, ID_XVP_REBOOT,		_T("Reboot VM"));
-			AppendMenu(m_hPopupMenuXvp, MF_STRING, ID_XVP_RESET,		_T("Reset VM"));
+			AppendMenu(m_hPopupMenuXvp, MF_STRING, ID_XVP_SHUTDOWN,	menuLabel(IDS_VIEWER_SYSMENU_SHUTDOWN_VM, L"Shutdown VM"));
+			AppendMenu(m_hPopupMenuXvp, MF_STRING, ID_XVP_REBOOT,		menuLabel(IDS_VIEWER_SYSMENU_REBOOT_VM, L"Reboot VM"));
+			AppendMenu(m_hPopupMenuXvp, MF_STRING, ID_XVP_RESET,		menuLabel(IDS_VIEWER_SYSMENU_RESET_VM, L"Reset VM"));
 		}
-		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuXvp, _T("VM Power (xvp)"));
+		AppendMenu(hsysmenu, MF_POPUP, (UINT_PTR)m_hPopupMenuXvp, menuLabel(IDS_VIEWER_SYSMENU_VM_POWER_XVP, L"VM Power (xvp)"));
 
 		// group connection options together
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
-		AppendMenu(hsysmenu, MF_STRING, IDC_OPTIONBUTTON,	_T("Options"));
-		AppendMenu(hsysmenu, MF_STRING, ID_CONN_ABOUT,		_T("About"));
-		AppendMenu(hsysmenu, MF_STRING, ID_REQUEST_REFRESH,	_T("Request Refresh"));
+		AppendMenu(hsysmenu, MF_STRING, IDC_OPTIONBUTTON,	menuLabel(IDS_VIEWER_SYSMENU_OPTIONS, L"Options"));
+		AppendMenu(hsysmenu, MF_STRING, ID_CONN_ABOUT,		menuLabel(IDS_VIEWER_SYSMENU_ABOUT, L"About"));
+		AppendMenu(hsysmenu, MF_STRING, ID_REQUEST_REFRESH,	menuLabel(IDS_VIEWER_SYSMENU_REQUEST_REFRESH, L"Request Refresh"));
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
-		AppendMenu(hsysmenu, MF_STRING, ID_NEWCONN,			_T("New Connection"));
+		AppendMenu(hsysmenu, MF_STRING, ID_NEWCONN,			menuLabel(IDS_VIEWER_SYSMENU_NEW_CONNECTION, L"New Connection"));
 		AppendMenu(hsysmenu, MF_STRING | (m_serverInitiated ? MF_GRAYED : 0),
-			ID_CONN_SAVE_AS,	_T("Save As"));
-		AppendMenu(hsysmenu, MF_STRING, ID_CLEAR_SAVED_PASSWORD, _T("Clear Saved Password"));
+			ID_CONN_SAVE_AS,	menuLabel(IDS_VIEWER_SYSMENU_SAVE_AS, L"Save As"));
+		AppendMenu(hsysmenu, MF_STRING, ID_CLEAR_SAVED_PASSWORD, menuLabel(IDS_VIEWER_SYSMENU_CLEAR_SAVED_PASSWORD, L"Clear Saved Password"));
 	}
     AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
-	AppendMenu(hsysmenu, MF_STRING, IDD_APP_ABOUT,		_T("About"));
+	AppendMenu(hsysmenu, MF_STRING, IDD_APP_ABOUT,		menuLabel(IDS_VIEWER_SYSMENU_ABOUT, L"About"));
 	if (m_opts->m_listening) {
 		AppendMenu(hsysmenu, MF_SEPARATOR, NULL, NULL);
-		AppendMenu(hsysmenu, MF_STRING, ID_CLOSEDAEMON, _T("Close Daemon"));
+		AppendMenu(hsysmenu, MF_STRING, ID_CLOSEDAEMON, menuLabel(IDS_VIEWER_SYSMENU_CLOSE_DAEMON, L"Close Daemon"));
 	}
 	DrawMenuBar(m_hwndMain);
 	TheAccelKeys.SetWindowHandle(m_opts->m_NoHotKeys ? 0 : m_hwndMain);
