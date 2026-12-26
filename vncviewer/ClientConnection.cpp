@@ -1683,6 +1683,8 @@ void ClientConnection::CreateDisplay()
 			}
 			AppendMenu(m_hPopupMenuClipboard, MF_POPUP, (UINT_PTR)m_hPopupMenuClipboardFormats, menuLabel(IDS_VIEWER_SYSMENU_AUTOMATICALLY_SYNCHRONIZED_FORMATS, L"Automatically Synchronized Formats"));
 			AppendMenu(m_hPopupMenuClipboard, MF_SEPARATOR, NULL, NULL);
+			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_ENABLE_FILES, menuLabel(IDS_PASTE_ENABLE, L"Ctrl+V sends files directly (this session)"));
+			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_PASTE_FILES, menuLabel(IDS_PASTE_NOW, L"Paste files to remote folder..."));
 			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_SEND,		menuLabel(IDS_VIEWER_SYSMENU_SEND_ALL_FORMATS_NOW, L"Send All Formats Now..."));
 			AppendMenu(m_hPopupMenuClipboard, MF_STRING, ID_CLIPBOARD_RECV,		menuLabel(IDS_VIEWER_SYSMENU_REQUEST_ALL_FORMATS_NOW, L"Request All Formats Now..."));
 		}
@@ -1809,6 +1811,10 @@ void ClientConnection::UpdateMenuItems()
 				  ID_AUTOSCALING,
 				  MF_BYCOMMAND | (m_opts->m_fAutoScaling ? MF_CHECKED :MF_UNCHECKED));
 
+	const bool allowFilePaste = m_fServerKnowsFileTransfer && !m_opts->m_ViewOnly && !m_opts->m_DisableClipboard && m_pFileTransfer;
+	EnableMenuItem(m_hPopupMenuClipboard, ID_CLIPBOARD_ENABLE_FILES, MF_BYCOMMAND | (allowFilePaste ? MF_ENABLED : MF_GRAYED));
+	EnableMenuItem(m_hPopupMenuClipboard, ID_CLIPBOARD_PASTE_FILES, MF_BYCOMMAND | (allowFilePaste && IsClipboardFormatAvailable(CF_HDROP) ? MF_ENABLED : MF_GRAYED));
+	CheckMenuItem(m_hPopupMenuClipboard, ID_CLIPBOARD_ENABLE_FILES, MF_BYCOMMAND | (m_pFileTransfer && m_pFileTransfer->pasteShortcut ? MF_CHECKED : MF_UNCHECKED));
 	// clipboard menu
 	CheckMenuItem(m_hPopupMenuClipboard,
 				  ID_ENABLE_CLIPBOARD,
@@ -5152,6 +5158,7 @@ void ClientConnection::Createdib()
 void ClientConnection::KillThread()
 {
 	CancelClipboardRetry();
+	if (m_pFileTransfer) m_pFileTransfer->m_remoteFTCapabilities = 0;
 	ResetWheelInput();
 	m_bKillThread = true;
 	m_running = false;
@@ -5174,6 +5181,8 @@ void ClientConnection::KillThread()
 void ClientConnection::SuspendThread()
 {
 	CancelClipboardRetry();
+	if (m_pFileTransfer)
+		m_pFileTransfer->ResetPasteSession();
 	ResetWheelInput();
 	m_bKillThread = true;
 	m_running = false;
@@ -5795,6 +5804,32 @@ ClientConnection::SendPointerEvent(int x, int y, int buttonMask)
 inline void ClientConnection::ProcessKeyEvent(int virtKey, DWORD keyData)
 {
     bool down = ((keyData & 0x80000000l) == 0);
+
+    // A remote copy must supersede a previous local file selection, even
+    // when the remote clipboard format is unsupported by this Viewer.
+    if (down && m_pFileTransfer && (virtKey == 'C' || virtKey == 'X') &&
+        (GetKeyState(VK_CONTROL) & 0x8000))
+        m_pFileTransfer->ignoreSequence = GetClipboardSequenceNumber();
+    if (virtKey == 'V' && m_pFileTransfer) {
+        if (m_pFileTransfer->pasteKeySequence) {
+            if (!down) {
+                if (m_pFileTransfer->pasteKeySequence == GetClipboardSequenceNumber()) {
+                    if (PostMessage(m_hwndMain, WM_SYSCOMMAND, ID_CLIPBOARD_PASTE_FILES, 0))
+                        m_pFileTransfer->shortcutSequence = m_pFileTransfer->pasteKeySequence;
+                }
+                m_pFileTransfer->pasteKeySequence = 0;
+            }
+            return;
+        }
+        if (down && !(keyData & (1UL << 30)) && m_pFileTransfer->pasteShortcut &&
+            GetClipboardSequenceNumber() != m_pFileTransfer->ignoreSequence &&
+            m_fServerKnowsFileTransfer && !m_opts->m_ViewOnly && !m_opts->m_DisableClipboard &&
+            (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            !(GetKeyState(VK_SHIFT) & 0x8000) && IsClipboardFormatAvailable(CF_HDROP)) {
+            m_pFileTransfer->pasteKeySequence = GetClipboardSequenceNumber();
+            return;
+        }
+    }
 
     // if virtkey found in mapping table, send X equivalent
     // else
@@ -9433,6 +9468,35 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 						return 0;
 
 						// Modif sf@2002 - File Transfer
+					case ID_CLIPBOARD_ENABLE_FILES:
+						if (_this->m_pFileTransfer && !_this->m_opts->m_ViewOnly && !_this->m_opts->m_DisableClipboard)
+							_this->m_pFileTransfer->pasteShortcut = !_this->m_pFileTransfer->pasteShortcut;
+						return 0;
+					case ID_CLIPBOARD_PASTE_FILES:
+					{
+						auto ft = _this->m_pFileTransfer;
+						DWORD sequence = ft ? ft->shortcutSequence : 0;
+						if (ft) ft->shortcutSequence = 0;
+						if (!ft || !_this->m_running || _this->m_opts->m_DisableClipboard || _this->m_opts->m_ViewOnly ||
+							!_this->m_fServerKnowsFileTransfer || _this->m_opts->m_szUploadLocal[0]) return 0;
+						if (ft->m_fFileTransferRunning || _this->m_pTextChat->m_fTextChatRunning) {
+							MessageBoxW(hwnd, FilePaste::Label(m_hInstResDLL, IDS_PASTE_BUSY, L"Finish the current transfer or chat first.").c_str(), L"UltraVNC", MB_OK);
+							return 0;
+						}
+						FilePaste::Selection copied;
+						if (!FilePaste::Read(hwnd, copied)) {
+							MessageBoxW(hwnd, FilePaste::Label(m_hInstResDLL, IDS_PASTE_INVALID, L"Copy files from one local folder first.").c_str(), L"UltraVNC", MB_ICONWARNING);
+							return 0;
+						}
+						if (sequence && copied.sequence != sequence) return 0;
+						if (sequence && ft->pasteShortcut) ft->directPaste = copied;
+						ft->pasteSelection = std::move(copied);
+						SendMessage(hwnd, WM_SYSCOMMAND, ID_FILETRANSFER, 0);
+						ft->pasteSelection = {};
+						ft->directPaste = {};
+						ft->pasteTargetPending = false;
+						return 0;
+					}
 					case ID_FILETRANSFER:
 						// Check if the Server knows File Transfer
 						if (!_this->m_fServerKnowsFileTransfer)
@@ -9695,6 +9759,7 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 					return 0;
 
 				case WM_KILLFOCUS:
+					if (_this->m_pFileTransfer) _this->m_pFileTransfer->pasteKeySequence = 0;
 					if (!_this->m_running) return 0;
 					if (_this->InFullScreenMode()  && !_this->m_pFileTransfer->m_fFileTransferRunning && !_this->m_pTextChat->m_fTextChatRunning && !_this->m_fOptionsOpen) {
 						SetWindowPos(hwnd, HWND_TOP, 0,0,100,100, SWP_NOMOVE | SWP_NOSIZE| SWP_NOACTIVATE);
@@ -10576,6 +10641,7 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 
 				// Cacnel modifiers when we lose focus
 			case WM_KILLFOCUS:
+					if (_this->m_pFileTransfer) _this->m_pFileTransfer->pasteKeySequence = 0;
 				{
 					if (!_this->m_running) return 0;
 					if (_this->InFullScreenMode())

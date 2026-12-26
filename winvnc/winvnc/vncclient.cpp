@@ -74,6 +74,7 @@
 #include <string>
 #include <iterator>
 #include <shlobj.h>
+#include "ExplorerTarget.h"
 #include <userenv.h>
 #include <wtsapi32.h>
 #include "vncOSVersion.h"
@@ -5200,6 +5201,30 @@ vncClientThread::run(void* arg)
 
 						// moved jdp 8/5/08 -- have to read whole packet to keep protocol in sync
 						if (!settings->getEnableFileTransfer() || !fUserOk) break;
+						// Resolve only when the Viewer explicitly requests a paste destination.
+						// The existing root validation below still applies to the resolved path.
+						if (fClientWantsUnicode && !strcmp(szDir, "::uvnc-explorer-v1::")) {
+							const bool service = settings->RunningFromExternalService();
+							HANDLE user = service ? m_client->m_hPToken : NULL;
+							bool restored = true;
+							const bool resolved = m_client->m_fClientSupportsUnicode &&
+								m_client->m_keyboardenabled && m_client->m_pointerenabled &&
+								settings->getEnableRemoteInputs() &&
+								(!service || (settings->getFTUserImpersonation() && user)) &&
+								FilePaste::ResolveDirectory(user, szDir, sizeof(szDir), restored);
+							if (!restored || (service && resolved && !CheckFTDesktop(NULL, true))) {
+								m_client->cl_connected = false;
+								break;
+							}
+							if (!resolved) {
+								rfbFileTransferMsg unavailable{};
+								unavailable.type = rfbFileTransfer;
+								unavailable.contentType = rfbDirPacket;
+								unavailable.contentParam = rfbADirInaccessible;
+								m_socket->SendExact((char*)&unavailable, sz_rfbFileTransferMsg, rfbFileTransfer);
+								break;
+							}
+						}
 						// sf@2004 - Shortcuts Case
 						// Todo: Cultures translation?
 						// The viewer sends shortcut names wrapped in rfbDirPrefix/rfbDirSuffix: "[ My Documents ]"
@@ -8235,6 +8260,18 @@ void vncClient::SendFTProtocolMsg()
 	ft.contentType = rfbFileTransferProtocolVersion;
 	ft.contentParam = FT_PROTO_VERSION_4;
 	ft.size = Swap32IfLE(sz_rfbBlockSize);
+	m_socket->SendExact((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
+
+	// Only peers that negotiate the UltraVNC FT protocol receive this header.
+	CARD32 caps = 0;
+	if (FilePaste::ExplorerTargetSupported && settings->getEnableFileTransfer() &&
+		m_keyboardenabled && m_pointerenabled && settings->getEnableRemoteInputs() &&
+		(!settings->RunningFromExternalService() || settings->getFTUserImpersonation()))
+		caps |= rfbFTCapExplorerTarget;
+	ft = {};
+	ft.type = rfbFileTransfer;
+	ft.contentType = rfbFileTransferCapabilities;
+	ft.size = Swap32IfLE(caps);
 	m_socket->SendExact((char*)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
 }
 
