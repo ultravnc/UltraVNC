@@ -708,6 +708,7 @@
 #define IDS_L96                         50409
 #define IDS_L97                         50410
 #define IDS_L98                         50411
+#define IDS_FT_BATCH_RESULT 50460
 #define IDS_L99                         50412
 
 // Next default values for new objects

@@ -1339,6 +1339,7 @@ BEGIN
     IDS_H3                  "File Transfer permission denied: Disabled or unknown user or version incompatibility"
     IDS_H4                  "Connected..."
     IDS_H5                  "Transfer interrupted by user"
+    IDS_FT_BATCH_RESULT "Completed: %d, failed: %d, skipped: %d"
     IDS_H6                  "Transfer completed"
     IDS_H7                  "Transfer interrupted by user"
     IDS_H8                  "> Browsing The Local Directory. Please Wait..."
