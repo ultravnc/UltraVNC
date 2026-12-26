@@ -52,6 +52,8 @@ BEGIN
 END
 
 #pragma code_page(65001)
+#include "Manager-en.rc2"
+#include "Manager-zh-TW.rc2"
 IDD_TVMANAGER_ZHTW DIALOGEX 0, 0, 450, 274
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "UltraVNC 權杖管理員"
