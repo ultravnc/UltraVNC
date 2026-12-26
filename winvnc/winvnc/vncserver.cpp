@@ -1073,10 +1073,27 @@ vncServer::UpdateMouse()
 void
 vncServer::UpdateClipTextEx(HWND hwndOwner, vncClient* excludeClient)
 {
+	bool needLegacy = false;
+	bool needExtended = false;
+	{
+		omni_mutex_lock l(m_clientsLock, 48);
+		for (vncClientList::iterator i = m_authClients.begin(); i != m_authClients.end(); i++) {
+			vncClient* client = GetClient(*i);
+			if (client != NULL && client != excludeClient && client->WantsClipboardUpdates()) {
+				if (client->SupportsExtendedClipboard())
+					needExtended = true;
+				else
+					needLegacy = true;
+			}
+		}
+	}
+	if (!needLegacy && !needExtended)
+		return;
+
 	ClipboardData clipboardData;
 	ClipboardData extendedData;
-	bool loaded = clipboardData.Load(hwndOwner);
-	bool extendedLoaded = extendedData.Load(hwndOwner, true);
+	bool loaded = needLegacy && clipboardData.Load(hwndOwner);
+	bool extendedLoaded = needExtended && extendedData.Load(hwndOwner, true);
 	if (loaded || extendedLoaded) {
 		auto notifyClients = [&]() {
 			vncClientList::iterator i;
@@ -1085,7 +1102,7 @@ vncServer::UpdateClipTextEx(HWND hwndOwner, vncClient* excludeClient)
 			for (i = m_authClients.begin(); i != m_authClients.end(); i++) {
 				// Post the update
 				vncClient* client = GetClient(*i);
-				if (client != excludeClient) {
+				if (client != NULL && client != excludeClient && client->WantsClipboardUpdates()) {
 					if (client->SupportsExtendedClipboard()) {
 						if (extendedLoaded)
 							client->UpdateClipTextEx(extendedData);

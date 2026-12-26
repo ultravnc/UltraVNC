@@ -316,6 +316,8 @@ protected:
 	HWND			m_hnextviewer;
 	// adzm - 2010-07 - Fix clipboard hangs
 	bool			m_settingClipboardViewer;
+	bool			m_clipboardListener;
+	bool			m_inClipboardChain;
 	BOOL			m_clipboard_active;
 
 	// device contexts for memory and the screen

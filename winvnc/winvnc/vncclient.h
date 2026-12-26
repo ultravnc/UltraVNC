@@ -161,6 +161,10 @@ public:
 	// adzm - 2010-07 - Extended clipboard
 	virtual void UpdateClipTextEx(ClipboardData& clipboardData, CARD32 overrideFlags = 0);
 	bool SupportsExtendedClipboard() const { return m_clipboard.settings.m_bSupportsEx; }
+	bool WantsClipboardUpdates() const {
+		return !m_clipboard.settings.m_bSupportsEx ||
+			(m_clipboard.settings.m_remoteCaps & (clipProvide | clipNotify)) != 0;
+	}
 	void AcceptClipboardData(const ClipboardData& data);
 	virtual void UpdatePalette(bool lock);
 	virtual void UpdateLocalFormat(bool lock);

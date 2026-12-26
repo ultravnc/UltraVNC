@@ -427,9 +427,9 @@ bool ClipboardData::Load(HWND hwndOwner, bool allowEmpty) // will return false o
 						m_pDataText = NULL;
 					}
 				}
-
-				GlobalUnlock(hText);
 			}
+			if (pData != NULL)
+				GlobalUnlock(hText);
 		}
 	}
 
@@ -459,9 +459,9 @@ bool ClipboardData::Load(HWND hwndOwner, bool allowEmpty) // will return false o
 				memcpy(m_pDataRTF, pData, nLength);
 
 				m_lengthRTF = nLength;
-
-				GlobalUnlock(hRTF);
 			}
+			if (pData != NULL)
+				GlobalUnlock(hRTF);
 		}
 	}
 
@@ -491,9 +491,9 @@ bool ClipboardData::Load(HWND hwndOwner, bool allowEmpty) // will return false o
 				memcpy(m_pDataHTML, pData, nLength);
 
 				m_lengthHTML = nLength;
-
-				GlobalUnlock(hHTML);
 			}
+			if (pData != NULL)
+				GlobalUnlock(hHTML);
 		}
 	}
 
@@ -523,9 +523,9 @@ bool ClipboardData::Load(HWND hwndOwner, bool allowEmpty) // will return false o
 				memcpy(m_pDataDIB, pData, nLength);
 
 				m_lengthDIB = nLength;
-
-				GlobalUnlock(hDIB);
 			}
+			if (pData != NULL)
+				GlobalUnlock(hDIB);
 		}
 	}
 

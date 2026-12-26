@@ -26,6 +26,8 @@ DWORD WINAPI InitWindowThread(LPVOID lpParam);
 extern wchar_t g_hookstring[16];
 extern int g_lockcode;
 
+static const UINT_PTR IDT_CLIPBOARD_DEBOUNCE = 120;
+static const UINT CLIPBOARD_DEBOUNCE_MS = 50;
 
 void
 vncDesktop::ShutdownInitWindowthread()
@@ -192,6 +194,18 @@ DesktopWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 			_this->m_buffer.m_cursor_shape_cleared = TRUE;
 			KillTimer(hwnd, 110);
 		}
+		if (wParam == IDT_CLIPBOARD_DEBOUNCE) {
+			KillTimer(hwnd, IDT_CLIPBOARD_DEBOUNCE);
+			if (_this->can_be_hooked &&
+				(GetClipboardOwner() != _this->Window()) &&
+				_this->m_clipboard_active && !_this->m_server->IsThereFileTransBusy())
+			{
+				// adzm - 2010-07 - Extended clipboard
+				// only need a window when setting clipboard data
+				omni_mutex_lock l(_this->m_update_lock, 277);
+				_this->m_server->UpdateClipTextEx(NULL);
+			}
+		}
 		break;
 	case WM_MOUSESHAPE:
 		if (_this->can_be_hooked)
@@ -245,14 +259,30 @@ DesktopWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 		return DefWindowProc(hwnd, iMsg, wParam, lParam);
 
 	case WM_CLOSE:
-		if (_this->m_hnextviewer!=NULL) ChangeClipboardChain(hwnd, _this->m_hnextviewer);
-		_this->m_hnextviewer=NULL;
+		KillTimer(hwnd, IDT_CLIPBOARD_DEBOUNCE);
+		if (_this->m_clipboardListener) {
+			RemoveClipboardFormatListener(hwnd);
+			_this->m_clipboardListener = false;
+		}
+		if (_this->m_inClipboardChain) {
+			ChangeClipboardChain(hwnd, _this->m_hnextviewer);
+			_this->m_hnextviewer = NULL;
+			_this->m_inClipboardChain = false;
+		}
 		DestroyWindow(hwnd);
 		break;
 	case WM_DESTROY:
 		KillTimer(hwnd, 100);
-		if (_this->m_hnextviewer!=NULL) ChangeClipboardChain(hwnd, _this->m_hnextviewer);
-		_this->m_hnextviewer=NULL;
+		KillTimer(hwnd, IDT_CLIPBOARD_DEBOUNCE);
+		if (_this->m_clipboardListener) {
+			RemoveClipboardFormatListener(hwnd);
+			_this->m_clipboardListener = false;
+		}
+		if (_this->m_inClipboardChain) {
+			ChangeClipboardChain(hwnd, _this->m_hnextviewer);
+			_this->m_hnextviewer = NULL;
+			_this->m_inClipboardChain = false;
+		}
 		if (_this->m_hookinited)
 			{
 				if (_this->UnSetHook)
@@ -394,10 +424,10 @@ DesktopWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 
 	case WM_CHANGECBCHAIN:
 		// The clipboard chain has changed - check our nextviewer handle
-		if ((HWND)wParam == _this->m_hnextviewer)
-			_this->m_hnextviewer = (HWND)lParam;
-		else
-			if (_this->m_hnextviewer != NULL) {
+		if (_this->m_inClipboardChain) {
+			if ((HWND)wParam == _this->m_hnextviewer)
+				_this->m_hnextviewer = (HWND)lParam;
+			else if (_this->m_hnextviewer != NULL) {
 				// adzm - 2010-07 - Fix clipboard hangs
 				// use SendNotifyMessage instead of SendMessage so misbehaving or hung applications
 				// won't cause our thread to hang.
@@ -405,7 +435,17 @@ DesktopWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 							WM_CHANGECBCHAIN,
 							wParam, lParam);
 			}
+		}
 
+		return 0;
+
+	case WM_CLIPBOARDUPDATE:
+		if (_this->can_be_hooked && !_this->m_settingClipboardViewer &&
+			(GetClipboardOwner() != _this->Window()) &&
+			_this->m_clipboard_active && !_this->m_server->IsThereFileTransBusy())
+		{
+			SetTimer(hwnd, IDT_CLIPBOARD_DEBOUNCE, CLIPBOARD_DEBOUNCE_MS, NULL);
+		}
 		return 0;
 
 	case WM_DRAWCLIPBOARD:
@@ -417,18 +457,13 @@ DesktopWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 				//_this->m_initialClipBoardSeen &&
 				_this->m_clipboard_active && !_this->m_server->IsThereFileTransBusy())
 			{
-				// adzm - 2010-07 - Extended clipboard
-				{
-					// only need a window when setting clipboard data
-					omni_mutex_lock l(_this->m_update_lock,277);
-					_this->m_server->UpdateClipTextEx(NULL);
-				}
+				SetTimer(hwnd, IDT_CLIPBOARD_DEBOUNCE, CLIPBOARD_DEBOUNCE_MS, NULL);
 			}
 
 			//_this->m_initialClipBoardSeen = TRUE;
 		}
 
-		if (_this->m_hnextviewer != NULL)
+		if (_this->m_inClipboardChain && _this->m_hnextviewer != NULL)
 		{
 			// adzm - 2010-07 - Fix clipboard hangs
 			// Pass the message to the next window in clipboard viewer chain.
@@ -534,8 +569,16 @@ vncDesktop::InitWindow()
 	// Enable clipboard hooking
 	// adzm - 2010-07 - Fix clipboard hangs
 	m_settingClipboardViewer = true;
-	m_hnextviewer = SetClipboardViewer(m_hwnd);
-	m_settingClipboardViewer = false;		
+	m_clipboardListener = AddClipboardFormatListener(m_hwnd) != FALSE;
+	if (m_clipboardListener) {
+		m_hnextviewer = NULL;
+		m_inClipboardChain = false;
+	} else {
+		SetLastError(0);
+		m_hnextviewer = SetClipboardViewer(m_hwnd);
+		m_inClipboardChain = (m_hnextviewer != NULL || GetLastError() == 0);
+	}
+	m_settingClipboardViewer = false;
 	vnclog.Print(LL_INTERR, VNCLOG("OOOOOOOOOOOO load hookdll's\n"));
 	////////////////////////
 	hModuleVNCHook =NULL;

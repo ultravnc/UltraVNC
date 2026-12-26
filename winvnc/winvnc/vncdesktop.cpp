@@ -445,6 +445,8 @@ vncDesktop::vncDesktop()
 	//m_timerid = 0;
 	// adzm - 2010-07 - Fix clipboard hangs
 	m_settingClipboardViewer = false;
+	m_clipboardListener = false;
+	m_inClipboardChain = false;
 	m_hnextviewer = NULL;
 	m_hcursor = NULL;
 	m_hOldcursor = NULL; // sf@2002
@@ -1999,6 +2001,9 @@ vncDesktop::SetCursor(HCURSOR cursor)
 // Manipulation of the clipboard
 void vncDesktop::SetClipText(LPSTR rfbStr)
 {
+	if (m_hwnd == NULL)
+		return;
+
 	// Open the system clipboard
 	if (OpenClipboard(m_hwnd))
 	{
@@ -2018,20 +2023,29 @@ void vncDesktop::SetClipText(LPSTR rfbStr)
 					strcpy_s(pMem, strlen(rfbStr) + 1, rfbStr);
 					// Tell the clipboard
 					GlobalUnlock(hMem);
-					SetClipboardData(CF_TEXT, hMem);
+					if (SetClipboardData(CF_TEXT, hMem) == NULL)
+						GlobalFree(hMem);
+				}
+				else
+				{
+					GlobalFree(hMem);
 				}
 			}
 		}
-	}
 
-	// Now close it
-	CloseClipboard();
+		// Now close it
+		CloseClipboard();
+	}
 }
 
 // adzm - 2010-07 - Extended clipboard
 bool vncDesktop::SetClipTextEx(ExtendedClipboardDataMessage& extendedClipboardDataMessage, ClipboardData& data)
 {
-	bool restored = data.Restore(Window(), extendedClipboardDataMessage);
+	HWND hwnd = Window();
+	if (hwnd == NULL)
+		return false;
+
+	bool restored = data.Restore(hwnd, extendedClipboardDataMessage);
 	if (restored)
 		vnclog.Print(LL_INTINFO, VNCLOG("Set extended clipboard data\n"));
 	else
