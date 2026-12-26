@@ -48,6 +48,7 @@
 #include "Log.h"
 #include <string>
 #include <vector>
+#include <map>
 #include "common/win32_helpers.h"
 #include "shlwapi.h"
 #include "UltraVNCHelperFunctions.h"
@@ -517,6 +518,17 @@ bool PseudoYield(HWND hWnd)
 // 
 void FileTransfer::ProcessFileTransferMsg(void)
 {
+    // Legacy non-streaming DSM delivers a chain of packets in one dispatch.
+    // Keep stack depth constant even for very large directory listings.
+    do {
+        m_readNextLegacyPacket = false;
+        ProcessOneFileTransferMsg();
+        if (m_readNextLegacyPacket) m_pCC->m_nTO = 0;
+    } while (m_readNextLegacyPacket);
+}
+
+void FileTransfer::ProcessOneFileTransferMsg()
+{
 //	vnclog.Print(0, _T("ProcessFileTransferMsg\n"));
 	// Save encoder buffer state to prevent corruption during file transfer
 	bool saved_fReadFromNetRectBuf = m_pCC->m_fReadFromNetRectBuf;
@@ -891,8 +903,8 @@ bool FileTransfer::RequestNextFile()
 
 		if (m_fAbort)
 			SetStatus(sz_H5);
-		else  if (!m_fFileDownloadError)
-			SetStatus(sz_H6);
+		else
+			ShowBatchResult();
 
 		EnableButtons(hWnd);
 
@@ -987,6 +999,7 @@ bool FileTransfer::OfferNextFile()
 		if (OfferLocalFile(szSrcFile))
 			return true;
 		// Skip unreadable sources without growing the call stack.
+		++m_batchSkipped;
 		m_nFilesTransfered++;
 		SetGlobalCount();
 		++m_iFile;
@@ -1028,8 +1041,8 @@ bool FileTransfer::OfferNextFile()
 
 		if (m_fAbort)
 			SetStatus(sz_H7);
-		else if (!m_fFileUploadError)
-			SetStatus(sz_H6);
+		else
+			ShowBatchResult();
 
 //		EnableButtons(hWnd);
 
@@ -1259,42 +1272,43 @@ void FileTransfer::AddFileToFileList(HWND hWnd, int nListId, WIN32_FIND_DATA& fd
 //
 // Select the new transfered files in the dest FileList so the user find them easely
 //
+void FileTransfer::ShowBatchResult()
+{
+    const int failed = m_nFilesTransfered - m_batchCompleted - m_batchSkipped;
+    if (m_nFilesToTransfer <= 1 && !failed && !m_batchSkipped) {
+        SetStatus(sz_H6);
+        return;
+    }
+    wchar_t text[256], format[128];
+    if (!LoadStringW(m_hInstResDLL, IDS_FT_BATCH_RESULT, format, _countof(format)))
+        wcscpy_s(format, L"Completed: %d, failed: %d, skipped: %d");
+    _snwprintf_s(text, _countof(text), _TRUNCATE, format, m_batchCompleted, failed, m_batchSkipped);
+    SetStatus(text);
+}
+
 void FileTransfer::HighlightTransferedFiles(HWND hSrcList, HWND hDstList)
 {
-//	vnclog.Print(0, _T("HighlightTransferedFiles\n"));
-	if (m_FilesList.size() > 0)
-	{
-		TCHAR szSelectedFile[128];
-
-		LVITEM Item;
-		Item.mask = LVIF_TEXT;
-		Item.iSubItem = 0;
-		Item.pszText = szSelectedFile;
-		Item.cchTextMax = 128;
-
-		LVFINDINFO Info;
-		Info.flags = LVFI_STRING;
-		Info.psz = (LPWSTR)szSelectedFile;
-
-		for (m_iFile = m_FilesList.begin();
-			m_iFile != m_FilesList.end();
-			m_iFile++)
-		{
-			// Get the name of the file sent
-			Item.iItem = *m_iFile;
-			ListView_GetItem(hSrcList, &Item);
-
-			// Find this file in the list and highlight it
-			int nTheIndex = ListView_FindItem(hDstList, -1, &Info);
-			if (nTheIndex > -1)
-			{
-				ListView_SetItemState(hDstList, nTheIndex, LVIS_SELECTED, LVIS_SELECTED);
-				ListView_EnsureVisible(hDstList, nTheIndex, FALSE);
-			}
-		}	
-		m_FilesList.clear();
-	}
-
+    if (m_FilesList.empty()) return;
+    auto less = [](const std::wstring& a, const std::wstring& b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    };
+    std::map<std::wstring, int, decltype(less)> indices(less);
+    wchar_t name[MAX_PATH + 8] = {};
+    const int count = ListView_GetItemCount(hDstList);
+    for (int i = 0; i < count; ++i) {
+        ListView_GetItemText(hDstList, i, 0, name, _countof(name));
+        if (*name) indices.emplace(name, i);
+    }
+    int last = -1;
+    for (int source : m_FilesList) {
+        ListView_GetItemText(hSrcList, source, 0, name, _countof(name));
+        auto match = indices.find(name);
+        if (match == indices.end()) continue;
+        last = match->second;
+        ListView_SetItemState(hDstList, last, LVIS_SELECTED, LVIS_SELECTED);
+    }
+    if (last >= 0) ListView_EnsureVisible(hDstList, last, FALSE);
+    m_FilesList.clear();
 }
 
 
@@ -2146,11 +2160,10 @@ void FileTransfer::PopulateRemoteListBox(HWND hWnd, UINT nLen, bool fUnicodeEntr
 	m_nFileCount = 0;
 	m_fDirectoryReceptionRunning = true;
 
-	// File Transfer Backward compatibility DIRTY hack for DSMPlugin mode...
+	// Continue reading legacy DSM packets in the outer dispatch loop.
 	if (UsingOldProtocol() && m_pCC->m_fUsePlugin && !m_pCC->m_fPluginStreamingIn)
 	{
-		m_pCC->m_nTO = 0;
-		ProcessFileTransferMsg();
+		m_readNextLegacyPacket = true;
 	}
 
 	//ListView_DeleteAllItems(GetDlgItem(hWnd, IDC_REMOTE_FILELIST));
@@ -2203,11 +2216,10 @@ void FileTransfer::ReceiveDirectoryItem(HWND hWnd, UINT nLen, bool fUnicodeEntry
 	// PseudoYield(pFileTransfer->hWnd);
 	if (!PseudoYield(GetParent(hWnd))) return;
 
-	// File Transfer Backward compatibility DIRTY hack for DSMPlugin mode...
+	// Continue reading legacy DSM packets in the outer dispatch loop.
 	if (UsingOldProtocol() && m_pCC->m_fUsePlugin && !m_pCC->m_fPluginStreamingIn)
 	{
-		m_pCC->m_nTO = 0;
-		ProcessFileTransferMsg();
+		m_readNextLegacyPacket = true;
 	}
 
 }
@@ -2952,11 +2964,10 @@ bool FileTransfer::ReceiveFile(unsigned long lSize, UINT nLen)
 
 	m_dwStartTick = GetTickCount();
 
-	// File Transfer Backward compatibility DIRTY hack for DSMPlugin mode...
+	// Continue reading legacy DSM packets in the outer dispatch loop.
 	if (UsingOldProtocol() && m_pCC->m_fUsePlugin && !m_pCC->m_fPluginStreamingIn)
 	{
-		m_pCC->m_nTO = 0;
-		ProcessFileTransferMsg();
+		m_readNextLegacyPacket = true;
 	}
 
 	return true;
@@ -3103,11 +3114,10 @@ bool FileTransfer::ReceiveFileChunk(UINT nLen, int nSize)
 		}
 	}
 
-	// File Transfer Backward compatibility DIRTY hack for DSMPlugin mode...
+	// Continue reading legacy DSM packets in the outer dispatch loop.
 	if (UsingOldProtocol() && m_pCC->m_fUsePlugin && !m_pCC->m_fPluginStreamingIn)
 	{
-		m_pCC->m_nTO = 0;
-		ProcessFileTransferMsg();
+		m_readNextLegacyPacket = true;
 	}
 	return true;
 
@@ -3216,7 +3226,7 @@ bool FileTransfer::FinishFileReception()
 	// Sound notif
 	// MessageBeep(-1);
 
-	// Request the next file in the list
+	if (!m_fFileDownloadError && !m_fAbort) ++m_batchCompleted;
 	RequestNextFile();
 	return true;
 }
@@ -4327,7 +4337,7 @@ bool FileTransfer::FinishFileSending()
 		// Sound notif
 		//MessageBeep(-1);
 
-		// Send next file in the list, if any
+		if (!m_fFileUploadError && !m_fAbort) ++m_batchCompleted;
 		OfferNextFile();
 	} else {
 		// In headless mode, close dialog after upload completes
@@ -5231,6 +5241,7 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			{ wchar_t _sws[256]; _snwprintf_s(_sws,256,_TRUNCATE,L"%s %d %s",sz_H41,(int)_this->m_FilesList.size(),sz_H42); _this->SetStatus(_sws); }
 
 			_this->m_nFilesTransfered = 0;
+			_this->m_batchCompleted = _this->m_batchSkipped = 0;
 			_this->m_nFilesToTransfer = _this->m_FilesList.size();
 
 			// Disable buttons
@@ -5273,8 +5284,10 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 				_this->m_fAbort = false;
 				_this->m_fAborted = false;
 				_this->m_fUserAbortedFileTransfer = false;
-				if (!_this->OfferLocalFileW(szCurrLocalW))
+				if (!_this->OfferLocalFileW(szCurrLocalW)) {
+					++_this->m_batchSkipped;
 					_this->SendFiles(-1, 0);
+				}
 			}
 
 			}
@@ -5355,6 +5368,7 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			{ wchar_t _sws2[256]; _snwprintf_s(_sws2,256,_TRUNCATE,L"%s %d %s",sz_H44,(int)_this->m_FilesList.size(),sz_H45); _this->SetStatus(_sws2); }
 
 			_this->m_nFilesTransfered = 0;
+			_this->m_batchCompleted = _this->m_batchSkipped = 0;
 			_this->m_nFilesToTransfer = _this->m_FilesList.size();
 
 			// Disable buttons
