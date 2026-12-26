@@ -44,6 +44,7 @@
 #include <direct.h>
 #include <errno.h>
 #include "credentials.h"
+#include "ExplorerTarget.h"
 
 #pragma comment (lib, "comctl32")
 
@@ -447,6 +448,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine2
 {
 	SetDllDirectory(TEXT(""));
 	SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if (_stricmp(szCmdLine2, "-explorer-target") == 0)
+		return FilePaste::WriteForegroundDirectory();
 	settings = SettingsManager::getInstance();
 
 	typedef BOOL (WINAPI *pSetProcessMitigationPolicy_t)(PROCESS_MITIGATION_POLICY, PVOID, SIZE_T);
