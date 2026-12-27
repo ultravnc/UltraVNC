@@ -15,6 +15,7 @@
 #pragma once
 
 #include "stdhdrs.h"
+#include <atomic>
 #include "omnithread/omnithread.h"
 #include "VNCOptions.h"
 #include "VNCviewerApp.h"
@@ -758,6 +759,8 @@ private:
 //	int m_FTtimer;
 
 	int oldPointerX, oldPointerY, oldButtonMask;
+	std::atomic<bool> m_extendedMouseButtons{ false };
+	std::atomic<BYTE> m_extButtonMask{ 0 };
 	
 	unsigned int kbitsPerSecond;
 	unsigned int avg_kbitsPerSecond;

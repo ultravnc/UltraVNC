@@ -772,6 +772,8 @@ void ClientConnection::Run()
 void ClientConnection::DoConnection(bool reconnect)
 {
 	ResetWheelInput();
+	m_extendedMouseButtons.store(false, std::memory_order_release);
+	m_extButtonMask.store(0, std::memory_order_release);
 	omni_mutex_lock l(m_bitmapdcMutex);
 	if (m_pDSMPlugin->IsEnabled())
 	{
@@ -4729,6 +4731,7 @@ void ClientConnection::SetFormatAndEncodings()
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingLastRect);
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingNewFBSize);
 	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingExtDesktopSize);
+	encs[se->nEncodings++] = Swap32IfLE(rfbEncodingExtendedMouseButtons);
 
 	// Modif sf@2002
 	if (m_opts->m_fEnableCache)
@@ -5316,6 +5319,9 @@ inline void ClientConnection::SubProcessPointerEvent(int x, int y, DWORD keyflag
 		mask |= rfbButton5Mask;
 	}
 
+	m_extButtonMask.store((BYTE)(((keyflags & MK_XBUTTON1) ? 1 : 0) |
+								 ((keyflags & MK_XBUTTON2) ? 2 : 0)), std::memory_order_relaxed);
+
 	try {
 		int x_scaled =
 			(x + m_hScrollPos) * m_opts->m_scale_den / m_opts->m_scale_num;
@@ -5438,7 +5444,19 @@ ClientConnection::SendPointerEvent(int x, int y, int buttonMask)
     pe.x = Swap16IfLE(x);
     pe.y = Swap16IfLE(y);
 	//adzm 2010-09
-	WriteExactQueue_timeout((char *)&pe, sz_rfbPointerEventMsg, rfbPointerEvent,5); // sf@2002 - For DSM Plugin
+	const BYTE extButtons = m_extButtonMask.load(std::memory_order_relaxed);
+	if (m_extendedMouseButtons.load(std::memory_order_acquire) && extButtons != 0) {
+		// Bit 7 marks an extended PointerEvent: one extra byte with the
+		// side-button state (bit 0 = back/X1, bit 1 = forward/X2).
+		pe.buttonMask |= rfbButton8Mask;
+		char buf[sz_rfbPointerEventMsg + 1];
+		memcpy(buf, &pe, sz_rfbPointerEventMsg);
+		buf[sz_rfbPointerEventMsg] = (char)extButtons;
+		WriteExactQueue_timeout(buf, sizeof(buf), rfbPointerEvent, 5);
+	} else {
+		pe.buttonMask &= ~rfbButton8Mask;
+		WriteExactQueue_timeout((char *)&pe, sz_rfbPointerEventMsg, rfbPointerEvent, 5); // sf@2002 - For DSM Plugin
+	}
 }
 
 //
@@ -6458,6 +6476,15 @@ inline void ClientConnection::ReadScreenUpdate()
 		{
 			m_pendingFormatChange = true;
 			ReadNewFBSize(&surh);
+			continue;
+		}
+
+		// The server acknowledges ExtendedMouseButtons with an empty
+		// pseudo-rectangle; afterwards PointerEvent may carry the extra byte.
+		if (surh.encoding == rfbEncodingExtendedMouseButtons)
+		{
+			if (surh.r.w == 0 && surh.r.h == 0)
+				m_extendedMouseButtons.store(true, std::memory_order_release);
 			continue;
 		}
 
@@ -10111,6 +10138,27 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 					}
 					return 0;
 				}
+			case WM_XBUTTONDOWN:
+			case WM_XBUTTONDBLCLK:
+			case WM_XBUTTONUP:
+			{
+				_this->processIdleTimer(hwnd);
+				if (_this->m_SWselect) { return TRUE; }
+				if (!_this->m_running) return TRUE;
+				if (GetFocus() != _this->m_hwndMain) return TRUE;
+				int x = LOWORD(lParam);
+				int y = HIWORD(lParam);
+				wParam = MAKEWPARAM(LOWORD(wParam), 0);
+				if (_this->InFullScreenMode()) {
+					if (_this->BumpScroll(x, y))
+						return TRUE;
+				}
+				if (_this->m_opts->m_ViewOnly) return TRUE;
+					if (_this->ProcessPointerEvent(x,y, wParam, iMsg)) {
+						_this->FlushWriteQueue(true, 5);
+					}
+				return TRUE;
+			}
 #ifdef _Gii
 			case WM_TOUCH:
 				//view_only is also for the touch
