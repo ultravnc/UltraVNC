@@ -694,6 +694,8 @@ BEGIN
     IDS_LDAPAUTHNT4_DLL_NOT_FOUND   "找不到 ldapauthnt4.dll" 
     IDS_LDAPAUTH9X_DLL_NOT_FOUND    "找不到 ldapauth9x.dll" 
     IDS_KILL_VIEWERS_QUESTION       "你想中止所有已連接的檢視器嗎 ?" 
+    IDS_TRAY_RESTART_SERVER                  "重新啟動 UltraVNC 伺服器"
+    IDS_TRAY_SHUTDOWN_SERVER                 "關閉 UltraVNC 伺服器"
     IDS_RESTART_SERVER_QUESTION     "你想重新啟動 UltraVNC 伺服器嗎？" 
     IDS_CLOSE_SERVER_QUESTION       "你想關閉 UltraVNC 伺服器嗎？" 
     IDS_REBOOT_SYSTEM_QUESTION      "你想重新啟動系統嗎？" 
