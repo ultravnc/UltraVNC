@@ -21,6 +21,7 @@
 
 #include "ClientConnection.h"
 #include "ViewerBounds.h"
+#include "ViewerText.h"
 #include "SessionDialog.h"
 #include "AuthDialog.h"
 #include "CredentialManager.h"
@@ -3507,9 +3508,10 @@ void ClientConnection::Authenticate(std::vector<CARD32>& current_auth)
 void ClientConnection::AuthSecureVNCPlugin()
 {
 	if (m_pIntegratedPluginInterface==NULL) {
-		if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"SecureVNC Plugin authentication failed (SecureVNC Plugin interface available)");
+		if (m_hwndStatus)
+			SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_VIEWER_SECURE_FAILED).c_str());
 		SetEvent(KillEvent);
-		throw ErrorException(L"SecureVNC Plugin authentication failed (no plugin interface available)");
+		throw ErrorException(ViewerText(IDS_VIEWER_SECURE_FAILED).c_str());
 	}
 
 	char passwd[256];
@@ -3622,10 +3624,11 @@ void ClientConnection::AuthSecureVNCPlugin()
 
 	if (bCancel) {
 		// cancelled
-		if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"Authentication cancelled");
+		if (m_hwndStatus)
+			SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_L54).c_str());
 		SetEvent(KillEvent);
 		Pressed_Cancel = true;
-		throw CancelException(L"Authentication cancelled");
+		throw CancelException(ViewerText(IDS_L54).c_str());
 	} else if (!bSuccess) {
 		// other failure
 		wchar_t _wles3[256];
@@ -3640,9 +3643,10 @@ void ClientConnection::AuthSecureVNCPlugin()
 void ClientConnection::AuthSecureVNCPlugin_old()
 {
 	if (!m_pIntegratedPluginInterface) {
-		if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"SecureVNC Plugin authentication failed (SecureVNC Plugin interface available)");
+		if (m_hwndStatus)
+			SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_VIEWER_SECURE_FAILED).c_str());
 		SetEvent(KillEvent);
-		throw ErrorException(L"SecureVNC Plugin authentication failed (no plugin interface available)");
+		throw ErrorException(ViewerText(IDS_VIEWER_SECURE_FAILED).c_str());
 	}
 
 	char passwd[256];
@@ -3686,11 +3690,14 @@ void ClientConnection::AuthSecureVNCPlugin_old()
 				} 
 				else {
 					bTriedNoPassword = true;
-					if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"WARNING: Server should be upgraded");
+					if (m_hwndStatus)
+						SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_VIEWER_UPGRADE).c_str());
 					Sleep(3000);
-					if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"Using the vncpasswd as encryption key");
+					if (m_hwndStatus)
+						SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_VIEWER_KEY_WARNING).c_str());
 					Sleep(3000);
-					if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"is not save. Password can be hacked!");
+					if (m_hwndStatus)
+						SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_VIEWER_KEY_RISK).c_str());
 					AuthDialog ad;
 					//adzm 2010-05-12 - passphrase
 					ad.m_bPassphraseMode = bPassphraseRequired;
@@ -3727,7 +3734,8 @@ void ClientConnection::AuthSecureVNCPlugin_old()
 			WriteExact((char*)pResponseData, nResponseLength);
 
 			if (m_pIntegratedPluginInterface) {
-				if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_PLUGIN_STATUS,L"Encryption initialized.");
+				if (m_hwndStatus)
+					SetDlgItemTextW(m_hwndStatus, IDC_PLUGIN_STATUS, ViewerText(IDS_VIEWER_ENCRYPTION_READY).c_str());
 			}
 
 			m_pIntegratedPluginInterface->FreeMemory(pResponseData);
@@ -3738,10 +3746,11 @@ void ClientConnection::AuthSecureVNCPlugin_old()
 
 	if (bCancel) {
 		// cancelled
-		if (m_hwndStatus)SetDlgItemTextW(m_hwndStatus,IDC_STATUS,L"Authentication cancelled");
+		if (m_hwndStatus)
+			SetDlgItemTextW(m_hwndStatus, IDC_STATUS, ViewerText(IDS_L54).c_str());
 		SetEvent(KillEvent);
 		Pressed_Cancel = true;
-		throw CancelException(L"Authentication cancelled");
+		throw CancelException(ViewerText(IDS_L54).c_str());
 	} else if (!bSuccess) {
 		// other failure
 		wchar_t _wles2[256];
@@ -5983,8 +5992,8 @@ ClientConnection::TypeClipboardAsKeystrokes()
 	}
 	const size_t kMaxChars = 4096;
 	if (text.size() > kMaxChars) {
-		MessageBox(m_hwndcn, _T("The clipboard holds more than 4096 characters - nothing was typed."),
-		           _T("Type Clipboard as Keystrokes"), MB_OK | MB_ICONWARNING);
+		MessageBoxW(m_hwndcn, ViewerText(IDS_VIEWER_CLIP_LIMIT).c_str(),
+			ViewerText(IDS_VIEWER_CLIP_TITLE).c_str(), MB_OK | MB_ICONWARNING);
 		return;
 	}
 
@@ -9150,7 +9159,7 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 							vnclog.Print(2, _T("Snapshot saved: %s\n"), snapshot.getSavedPath());
 						} else if (*snapshot.getError()) {
 							vnclog.Print(0, _T("Snapshot failed: %s\n"), snapshot.getError());
-							MessageBox(hwnd, snapshot.getError(), L"UltraVNC Viewer - Snapshot", MB_OK | MB_ICONERROR);
+							MessageBoxW(hwnd, snapshot.getError(), ViewerText(IDS_N5).c_str(), MB_OK | MB_ICONERROR);
 						}
 						}
 						//if (!_this->m_SWselect)
@@ -9247,11 +9256,13 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 						if (removedVnc || removedMs)
 						{
 							vnclog.Print(0, _T("Cleared saved password(s) from Credential Manager for %s:%d\n"), _this->m_host, _this->m_port);
-							MessageBoxW(hwnd, L"Saved password(s) removed from Credential Manager.", L"UltraVNC Viewer", MB_OK | MB_ICONINFORMATION);
+							MessageBoxW(hwnd, ViewerText(IDS_VIEWER_REMOVED).c_str(),
+								ViewerText(IDS_VIEWER_PRODUCT_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
 						}
 						else
 						{
-							MessageBoxW(hwnd, L"No saved password was found for this connection.", L"UltraVNC Viewer", MB_OK | MB_ICONINFORMATION);
+							MessageBoxW(hwnd, ViewerText(IDS_VIEWER_NO_PASSWORD).c_str(),
+								ViewerText(IDS_VIEWER_PRODUCT_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
 						}
 						return 0;
 					}
@@ -9468,17 +9479,14 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 					case ID_XVP_RESET:
 					{
 						if (!_this->m_fServerSupportsXvp) {
-							MessageBox(hwnd, _T("The server does not support the xvp VM power extension."),
-								_T("UltraVNC Viewer"), MB_ICONINFORMATION);
+							MessageBoxW(hwnd, ViewerText(IDS_VIEWER_VM_UNSUPPORTED).c_str(),
+								ViewerText(IDS_VIEWER_PRODUCT_NAME).c_str(), MB_ICONINFORMATION);
 							return 0;
 						}
-						const wchar_t *action =
-							(LOWORD(wParam) == ID_XVP_SHUTDOWN) ? L"shut down" :
-							(LOWORD(wParam) == ID_XVP_REBOOT) ? L"reboot" : L"reset";
-						wchar_t msg[256];
-						_snwprintf_s(msg, _countof(msg), _TRUNCATE,
-							L"Do you want to %s the remote virtual machine?", action);
-						if (MessageBoxW(hwnd, msg, _T("UltraVNC Viewer - VM Power"),
+						const UINT question =
+							(LOWORD(wParam) == ID_XVP_SHUTDOWN) ? IDS_VIEWER_VM_OFF :
+							(LOWORD(wParam) == ID_XVP_REBOOT) ? IDS_VIEWER_VM_REBOOT : IDS_VIEWER_VM_RESET;
+						if (MessageBoxW(hwnd, ViewerText(question).c_str(), ViewerText(IDS_VIEWER_VM_TITLE).c_str(),
 								MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
 							_this->SendXvpMsg((CARD8)(
 								(LOWORD(wParam) == ID_XVP_SHUTDOWN) ? rfbXvpShutdown :
@@ -10210,7 +10218,7 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 							vnclog.Print(2, _T("Snapshot saved: %s\n"), snapshot.getSavedPath());
 						} else if (*snapshot.getError()) {
 							vnclog.Print(0, _T("Snapshot failed: %s\n"), snapshot.getError());
-							MessageBox(hwnd, snapshot.getError(), L"UltraVNC Viewer - Snapshot", MB_OK | MB_ICONERROR);
+							MessageBoxW(hwnd, snapshot.getError(), ViewerText(IDS_N5).c_str(), MB_OK | MB_ICONERROR);
 						}
 					}
 					return 0;

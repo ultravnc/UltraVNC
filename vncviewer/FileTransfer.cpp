@@ -34,6 +34,7 @@
 #include "stdhdrs.h"
 #include "vncviewer.h"
 #include "FileTransfer.h"
+#include "ViewerText.h"
 #include "ViewerBounds.h"
 #include "Exception.h"
 #include "commctrl.h"
@@ -608,7 +609,7 @@ void FileTransfer::ProcessOneFileTransferMsg()
 		case rfbADirectory:
 			if (nDirZipRet == 1)
 			{
-				SetStatus(L"Folder unzipped.");
+				SetStatus(ViewerText(IDS_VIEWER_UNZIPPED).data());
 				nDirZipRet = 0;
 			}
 			// fall through
@@ -1069,7 +1070,7 @@ bool FileTransfer::OfferNextFile()
 		Sleep(1000);
 		//MessageBeep(-1);
 		if (!m_fAbort && nDirZipRet == 1)
-			SetStatus(L"Decompressing folder(s). Please wait...");
+			SetStatus(ViewerText(IDS_VIEWER_UNZIPPING).data());
 
 		// Unlock 
 		m_fFileCommandPending = false;
@@ -5187,8 +5188,9 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			if (GetFileAttributesW(szLocalPath) == INVALID_FILE_ATTRIBUTES)
 			{
 				WCHAR szError[512];
-				_snwprintf_s(szError, 512, _TRUNCATE, L"Local file not found:\n%s", szLocalPath);
-				MessageBoxW(hWnd, szError, L"Upload Error", MB_OK | MB_ICONERROR);
+				_snwprintf_s(szError, 512, _TRUNCATE, ViewerText(IDS_UPLOAD_MISSING).c_str(), szLocalPath);
+				MessageBoxW(hWnd, szError,
+					ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
 				g_fHeadlessUpload = false;
 				EndDialog(hWnd, FALSE);
 				PostQuitMessage(1);
@@ -6589,12 +6591,14 @@ void FileTransfer::DoUploadFile(LPCWSTR szLocalPath, LPCWSTR szRemotePath)
 
 	if (!szLocalPath || szLocalPath[0] == L'\0') {
 		g_fHeadlessUpload = false;
-		MessageBoxW(NULL, L"Local path is empty", L"Upload Error", MB_OK | MB_ICONERROR);
+		MessageBoxW(NULL, ViewerText(IDS_UPLOAD_LOCAL).c_str(),
+			ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
 		return;
 	}
 	if (!szRemotePath || szRemotePath[0] == L'\0') {
 		g_fHeadlessUpload = false;
-		MessageBoxW(NULL, L"Remote path is empty", L"Upload Error", MB_OK | MB_ICONERROR);
+		MessageBoxW(NULL, ViewerText(IDS_UPLOAD_REMOTE).c_str(),
+			ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
 		return;
 	}
 
@@ -6602,8 +6606,9 @@ void FileTransfer::DoUploadFile(LPCWSTR szLocalPath, LPCWSTR szRemotePath)
 	if (GetFileAttributesW(szLocalPath) == INVALID_FILE_ATTRIBUTES) {
 		g_fHeadlessUpload = false;
 		WCHAR msg[512];
-		_snwprintf_s(msg, 512, _TRUNCATE, L"Local file not found:\n%s", szLocalPath);
-		MessageBoxW(NULL, msg, L"Upload Error", MB_OK | MB_ICONERROR);
+		_snwprintf_s(msg, 512, _TRUNCATE, ViewerText(IDS_UPLOAD_MISSING).c_str(), szLocalPath);
+		MessageBoxW(NULL, msg,
+			ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
 		return;
 	}
 
@@ -6630,7 +6635,8 @@ void FileTransfer::DoUploadFile(LPCWSTR szLocalPath, LPCWSTR szRemotePath)
 
 		if (!m_fFTAllowed) {
 			g_fHeadlessUpload = false;
-			MessageBoxW(NULL, L"File transfer permission not granted by server.\nTimeout after 10 seconds.", L"Upload Error", MB_OK | MB_ICONERROR);
+			MessageBoxW(NULL, ViewerText(IDS_UPLOAD_DENIED).c_str(),
+				ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
 			return;
 		}
 	}
@@ -6695,13 +6701,16 @@ void FileTransfer::DoUploadFile(LPCWSTR szLocalPath, LPCWSTR szRemotePath)
 
 	// Show completion status
 	if (m_fAbort) {
-		MessageBoxW(NULL, L"Upload was aborted.", L"Upload Status", MB_OK | MB_ICONWARNING);
+		MessageBoxW(NULL, ViewerText(IDS_UPLOAD_ABORT).c_str(),
+			ViewerText(IDS_UPLOAD_STATUS).c_str(), MB_OK | MB_ICONWARNING);
 	} else if (m_fFileUploadError) {
-		MessageBoxW(NULL, L"Upload failed with errors.", L"Upload Status", MB_OK | MB_ICONERROR);
+		MessageBoxW(NULL, ViewerText(IDS_UPLOAD_FAILED).c_str(),
+			ViewerText(IDS_UPLOAD_STATUS).c_str(), MB_OK | MB_ICONERROR);
 	} else {
 		WCHAR msg[512];
-		_snwprintf_s(msg, 512, _TRUNCATE, L"Upload completed successfully!\n\nLocal: %s\nRemote: %s", szLocalPath, szRemotePath);
-		MessageBoxW(NULL, msg, L"Upload Complete", MB_OK | MB_ICONINFORMATION);
+		_snwprintf_s(msg, 512, _TRUNCATE, ViewerText(IDS_UPLOAD_SUCCESS).c_str(), szLocalPath, szRemotePath);
+		MessageBoxW(NULL, msg,
+			ViewerText(IDS_UPLOAD_COMPLETE).c_str(), MB_OK | MB_ICONINFORMATION);
 	}
 	// Caller will disconnect
 }

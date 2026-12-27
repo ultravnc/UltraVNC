@@ -1171,7 +1171,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDR_TRAY                "UltraVNC Viewer listening"
+    IDR_TRAY                "UltraVNC 檢視器正在等候連線"
 END
 
 STRINGTABLE
@@ -1227,7 +1227,7 @@ BEGIN
     IDS_STRING50290         "錯誤"
     IDS_STRING50293         "嘗試繼續"
     IDS_STRING50294         "離開"
-    IDS_STRING50295         "檔案傳輸中斷: 與伺服器中斷連線"
+    IDS_STRING50295         "與伺服器的連線已中斷，檔案未傳完。"
     IDS_STRING50296         "警告"
     IDS_STRING50297         "伺服器傳送的螢幕尺寸超出限制"
     IDS_TLS1                "已關閉連線"
@@ -1240,7 +1240,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDC_OPTIONBUTTON        "Set the options to be used for new connections"
+    IDC_OPTIONBUTTON        "設定新連線的預設選項"
 END
 
 STRINGTABLE
@@ -1298,20 +1298,20 @@ BEGIN
     IDS_G1                  "建立快寫插口錯誤 "
     IDS_G2                  "鎖定快寫插口錯誤 "
     IDS_G3                  "嘗試守候快寫時錯誤 "
-    IDS_H1                  " > 警告: 遠端電腦巳取消檔案傳輸功能"
+    IDS_H1                  " > 警告：遠端電腦已停用檔案傳輸。"
 END
 
 STRINGTABLE
 BEGIN
-    IDS_H2                  " > 警告: 遠端電腦巳取消檔案傳輸功能"
-    IDS_H3                  "伺服器未能受權檔案傳輸功能"
+    IDS_H2                  " > 警告：遠端電腦已停用檔案傳輸。"
+    IDS_H3                  "伺服器拒絕傳檔。可能已停用檔案傳輸、無法辨識使用者，或版本不相容。"
     IDS_H4                  " 連線..."
-    IDS_H5                  "使用者中斷傳送"
+    IDS_H5                  "使用者已取消傳輸"
     IDS_FT_BATCH_RESULT "完成 %d 個，失敗 %d 個，略過 %d 個"
-    IDS_H6                  "已傳送完成"
-    IDS_H7                  "使用者中斷傳送"
-    IDS_H8                  " > 瀏覽本地目錄. 請等待..."
-    IDS_H9                  " > 錯誤: 媒體不存在於本地磁碟上."
+    IDS_H6                  "傳輸完成"
+    IDS_H7                  "使用者已取消傳輸"
+    IDS_H8                  " > 正在讀取本機資料夾…"
+    IDS_H9                  " > 無法存取本機磁碟機。"
     IDS_H10                 " > 錯誤: 媒體不存在於遠端磁碟上."
     IDS_H11                 " > 瀏覽遙端目錄. 請等待..."
     IDS_H12                 " 錯誤: 檔案"
@@ -1367,16 +1367,16 @@ BEGIN
     IDS_H34                 "已從遠端電腦中刪除"
     IDS_H35                 "檔案傳輸與"
     IDS_H36                 "已連線 "
-    IDS_H37                 "連線中. 請等待..."
-    IDS_H38                 "早已存在於遠端電腦中.\n\n 你確定要覆寫它嗎 ?\n"
+    IDS_H37                 "正在連線…"
+    IDS_H38                 "已存在於遠端電腦。\n\n要覆寫檔案或繼續上次的傳輸嗎？\n"
     IDS_H39                 "檔案傳輸警告"
-    IDS_H40                 "個檔案/資料夾 已選擇傳送"
-    IDS_H41                 "開始傳送. 傳送中"
-    IDS_H42                 "檔案/資料夾 到遠端電腦"
-    IDS_H43                 "早已存在於本地電腦中.\n\n 你確定要覆寫它嗎 ?\n"
-    IDS_H44                 "開始傳送. 接收中"
-    IDS_H45                 "檔案/資料夾 從遠端電腦"
-    IDS_H46                 "請選擇一個檔案來刪除. \n但每次衹可刪除一個檔案."
+    IDS_H40                 "個檔案或資料夾已選取"
+    IDS_H41                 "正在上傳"
+    IDS_H42                 "個項目到遠端電腦"
+    IDS_H43                 "已存在於本機。\n\n要覆寫檔案或繼續上次的傳輸嗎？\n"
+    IDS_H44                 "正在下載"
+    IDS_H45                 "個項目到本機"
+    IDS_H46                 "請選取要刪除的檔案。\n一次只能刪除一個檔案。"
     IDS_H47                 "檔案刪除警告"
     IDS_H48                 "你確定要刪除本地檔案"
     IDS_H49                 "未能刪除本地檔案"
@@ -1386,11 +1386,11 @@ STRINGTABLE
 BEGIN
     IDS_H50                 "已刪除"
     IDS_H51                 "你確定要刪除遠端檔案"
-    IDS_H52                 "請輸入一個新的本地資料夾名稱:"
+    IDS_H52                 "請輸入本機新資料夾的名稱"
     IDS_H53                 "未能建立本地資料夾"
     IDS_H54                 "本地資料夾"
     IDS_H55                 "已建立 "
-    IDS_H56                 "請輸入一個新的遠端資料夾名稱:"
+    IDS_H56                 "請輸入遠端新資料夾的名稱"
     IDS_H57                 "檔案傳輸"
     IDS_I1                  "建立受保護的插口錯誤 "
     IDS_I2                  "鎖定受保護的插口錯誤 "
@@ -1414,7 +1414,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_H58                 "個檔案/資料夾"
+    IDS_H58                 "個檔案或資料夾"
     IDS_H59                 "解壓資料夾"
     IDS_H60                 "接收中. 請等待..."
     IDS_H61                 "遠端資料夾"
@@ -1565,11 +1565,41 @@ BEGIN
     IDS_N4                  "此功能祇支援在 1:1 模式下"
     IDS_N5                  "UltraVNC 檢視器 - 螢幕擷取"
     IDS_N6                  "UltraVNC 檢視器 - 連線訊息"
-    IDS_N7                  "UltraVNC 檢視器 - 連線已中斷, 正在嘗試重新連線"
+    IDS_N7                  "UltraVNC 檢視器 - 連線已中斷，正在重新連線…"
     IDS_N8                  "UltraVNC 檢視器 - 與 <%s> 聊天"
     IDS_N9                  "UltraVNC 檢視器 -"
     IDS_N10                 "所有顯示器"
     IDS_N11                 "預設顯示器"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_VIEWER_KEY_WARNING "使用 VNC 密碼作為加密金鑰並不安全。"
+    IDS_VIEWER_KEY_RISK "密碼可能會遭到破解。"
+    IDS_VIEWER_ENCRYPTION_READY "加密功能已啟用。"
+    IDS_UPLOAD_ERROR "上傳錯誤"
+    IDS_UPLOAD_STATUS "上傳狀態"
+    IDS_UPLOAD_COMPLETE "上傳完成"
+    IDS_UPLOAD_LOCAL "請指定本機檔案路徑。"
+    IDS_UPLOAD_REMOTE "請指定遠端路徑。"
+    IDS_UPLOAD_MISSING "找不到本機檔案：\n%s"
+    IDS_UPLOAD_DENIED "伺服器未允許檔案傳輸。\n等候時間上限為 10 秒。"
+    IDS_UPLOAD_ABORT "上傳已中止。"
+    IDS_UPLOAD_FAILED "上傳失敗。"
+    IDS_UPLOAD_SUCCESS "檔案已上傳。\n\n本機：%s\n遠端：%s"
+    IDS_VIEWER_UNZIPPED "資料夾已解壓縮。"
+    IDS_VIEWER_UNZIPPING "正在解壓縮資料夾…"
+    IDS_VIEWER_SECURE_FAILED "SecureVNC 驗證失敗，無法使用外掛程式介面。"
+    IDS_VIEWER_CLIP_LIMIT "剪貼簿內容超過 4096 個字元，未輸入任何文字。"
+    IDS_VIEWER_CLIP_TITLE "以按鍵方式輸入剪貼簿內容"
+    IDS_VIEWER_REMOVED "已從認證管理員移除儲存的密碼。"
+    IDS_VIEWER_NO_PASSWORD "找不到為此連線儲存的密碼。"
+    IDS_VIEWER_VM_UNSUPPORTED "伺服器不支援 xvp 虛擬機器電源控制。"
+    IDS_VIEWER_VM_TITLE "UltraVNC 檢視器 - 虛擬機器電源"
+    IDS_VIEWER_VM_OFF "確定要關閉遠端虛擬機器嗎？"
+    IDS_VIEWER_VM_REBOOT "確定要重新啟動遠端虛擬機器嗎？"
+    IDS_VIEWER_VM_RESET "確定要重設遠端虛擬機器嗎？"
+    IDS_VIEWER_UPGRADE "建議更新伺服器。"
 END
 
 STRINGTABLE
