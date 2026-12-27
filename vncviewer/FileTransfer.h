@@ -229,7 +229,7 @@ public:
 	void SetTotalSize(HWND hwnd,DWORD dwTotalSize);
 	void SetGauge(HWND hwnd,__int64 dwCount);
 	void SetGlobalCount();
-	void SetStatus(LPWSTR szStatus);
+	void SetStatus(LPCWSTR szStatus);
 	void ShowFileTransferWindow(bool fVisible);
 	bool IsDirectoryGetItW(WCHAR* szName, int size);
 	bool IsDirectoryGetIt(char* szName, int size);

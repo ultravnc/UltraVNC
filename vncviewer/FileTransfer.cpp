@@ -53,6 +53,7 @@
 #include "common/win32_helpers.h"
 #include "shlwapi.h"
 #include "UltraVNCHelperFunctions.h"
+#include "FileTransferControls.h"
 #include <limits>
 #include <algorithm>
 
@@ -2626,10 +2627,13 @@ void FileTransfer::SetGlobalCount()
 //
 // Display current status and add it to the history combo box
 //
-void FileTransfer::SetStatus(LPWSTR szStatus)
+void FileTransfer::SetStatus(LPCWSTR szStatus)
 {
-	if (wcslen(szStatus) > (512 + 256 - 1))
-		szStatus[768] = L'\0';
+	wchar_t shortened[769];
+	if (wcsnlen(szStatus, _countof(shortened)) == _countof(shortened)) {
+		wcsncpy_s(shortened, szStatus, _TRUNCATE);
+		szStatus = shortened;
+	}
 
 	//	vnclog.Print(0, _T("SetStatus\n"));
 	// time_t lTime;
@@ -2644,21 +2648,7 @@ void FileTransfer::SetStatus(LPWSTR szStatus)
 	_strdate_s(dbuffer);
 	_strtime_s(tbuffer);
 	_snwprintf_s(szHist, 800, _TRUNCATE, L" > %hs %hs - %s", dbuffer, tbuffer/*ctime(&lTime)*/, szStatus);
-	{
-		COMBOBOXINFO cbi;
-		cbi.cbSize = sizeof cbi;
-
-		GetComboBoxInfo(GetDlgItem(hWnd, IDC_HISTORY_CB), &cbi);
-		HDC hdc = GetDC(cbi.hwndList);
-		RECT rc = {0, 0, 0, 0};
-        DrawTextW(hdc, szHist, -1, &rc, DT_CALCRECT|DT_SINGLELINE);
-        ReleaseDC(cbi.hwndList, hdc);
-        int dx = rc.right - rc.left;
-        m_maxHistExtent = maximum(m_maxHistExtent, dx);
-        SendDlgItemMessage(hWnd, IDC_HISTORY_CB, CB_SETHORIZONTALEXTENT, m_maxHistExtent, 0L);
-    }
-	LRESULT Index = SendMessageW(GetDlgItem(hWnd, IDC_HISTORY_CB), CB_ADDSTRING, 0, (LPARAM)szHist); 
-	SendMessageW(GetDlgItem(hWnd, IDC_HISTORY_CB), CB_SETCURSEL, (WPARAM)Index, (LPARAM)0);		
+	FileTransferControls::AppendHistory(GetDlgItem(hWnd, IDC_HISTORY_CB), szHist, m_maxHistExtent);
 }
 
 
@@ -5307,6 +5297,8 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			l_this->InitListViewImagesList(GetDlgItem(hWnd, IDC_LOCAL_FILELIST));
 			l_this->InitListViewImagesList(GetDlgItem(hWnd, IDC_REMOTE_FILELIST));
 			
+			// The history control is new each time this dialog opens.
+			l_this->m_maxHistExtent = 0;
 			// Create the status bar
 			HWND hStatusBar = CreateStatusWindowW(WS_VISIBLE|WS_CHILD, sz_H36, hWnd, IDC_STATUS);
 
@@ -5519,8 +5511,6 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			OutputDebugStringW(L"IDC_UPLOAD_B: handler entered\n");
 			if (_this->m_fFileCommandPending) { OutputDebugStringW(L"IDC_UPLOAD_B: FileCommandPending, breaking\n"); break;}
 
-			int nSelected = -1;
-			int nCount = 0;
 			HWND hWndLocalList = GetDlgItem(hWnd, IDC_LOCAL_FILELIST);
 			HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
 
@@ -5539,13 +5529,11 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 
 			// Get all selected files, check if they already exist on remote side
 			_this->m_FilesList.clear();
-			nCount = ListView_GetItemCount(hWndLocalList);
-			{WCHAR dbg[256]; _snwprintf_s(dbg,256,_TRUNCATE,L"IDC_UPLOAD_B: nCount=%d\n",nCount); OutputDebugStringW(dbg);}
 			_this->m_nConfirmAnswer = CONFIRM_YES;
 			int nSelCount = 0;
-			for (nSelected = 0; nSelected < nCount; nSelected++)
 			{
-				if(ListView_GetItemState(hWndLocalList, nSelected, LVIS_SELECTED) & LVIS_SELECTED)
+				const FileTransferControls::SelectedRows rows(hWndLocalList);
+				for (int nSelected = rows.next(-1); nSelected >= 0; nSelected = rows.next(nSelected))
 				{
 					nSelCount++;
 					// Get Unicode filename from lParam
@@ -5557,7 +5545,6 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 					std::wstring* pNameW = reinterpret_cast<std::wstring*>(ItemW.lParam & ~(LPARAM)FT_LPARAM_UNREADABLE);
 					if (!pNameW) { OutputDebugStringW(L"IDC_UPLOAD_B: pNameW is NULL, skipping\n"); continue; }
 					const WCHAR* szSelW = pNameW->c_str();
-					{WCHAR dbg[256]; _snwprintf_s(dbg,256,_TRUNCATE,L"IDC_UPLOAD_B: selected item %d=[%s]\n",nSelected,szSelW); OutputDebugStringW(dbg);}
 
 					// Display text is "[ name ]" for folders (lParam holds the raw name)
 					WCHAR szDispW[MAX_PATH + 8] = { 0 };
@@ -5652,8 +5639,6 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			{
 			if (_this->m_fFileCommandPending) break;
 			{
-			int nSelected = -1;
-			int nCount = 0;
 			HWND hWndLocalList = GetDlgItem(hWnd, IDC_LOCAL_FILELIST);
 			HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
 
@@ -5671,11 +5656,10 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 
 			// Get all selected files, check if they already exist on local side
 			_this->m_FilesList.clear();
-			nCount = ListView_GetItemCount(hWndRemoteList);
 			_this->m_nConfirmAnswer = CONFIRM_YES;
-			for (nSelected = 0; nSelected < nCount; nSelected++)
 			{
-				if(ListView_GetItemState(hWndRemoteList, nSelected, LVIS_SELECTED) & LVIS_SELECTED)
+				const FileTransferControls::SelectedRows rows(hWndRemoteList);
+				for (int nSelected = rows.next(-1); nSelected >= 0; nSelected = rows.next(nSelected))
 				{
 					// Get Unicode filename from lParam
 					LVITEMW ItemW;
