@@ -600,6 +600,8 @@
 #define IDS_SETTINGS_SERVICE_MISSING                32937
 #define IDS_SETTINGS_SERVICE_RUNNING                32938
 #define IDS_SETTINGS_SERVICE_STOPPED                32939
+#define IDS_TRAY_RESTART_SERVER                     32940
+#define IDS_TRAY_SHUTDOWN_SERVER                    32941
 #define IDS_RULE_ACTION                             32946
 #define IDS_RULE_COLUMN                             32947
 #define IDS_RULE_MISSING                            32948

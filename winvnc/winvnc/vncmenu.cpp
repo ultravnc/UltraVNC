@@ -406,10 +406,17 @@ void vncMenu::addMenus()
 	EnableMenuItem(m_hmenu, ID_CLOSE,
 		settings->getAllowShutdown() ? MF_ENABLED : MF_GRAYED);
 
-	if (settings->RunningFromExternalService())
-		ModifyMenu(m_hmenu, ID_CLOSE, MF_BYCOMMAND | MF_STRING, ID_CLOSE, "Restart UltraVNC Server");
-	else
-		ModifyMenu(m_hmenu, ID_CLOSE, MF_BYCOMMAND | MF_STRING, ID_CLOSE, "Shutdown UltraVNC Server");
+	const UINT closeLabelId = settings->RunningFromExternalService()
+		? IDS_TRAY_RESTART_SERVER : IDS_TRAY_SHUTDOWN_SERVER;
+	wchar_t closeLabel[128]{};
+	if (LoadStringW(hInstResDLL, closeLabelId, closeLabel, _countof(closeLabel)) ||
+		LoadStringW(hAppInstance, closeLabelId, closeLabel, _countof(closeLabel))) {
+		MENUITEMINFOW item{};
+		item.cbSize = sizeof(item);
+		item.fMask = MIIM_STRING;
+		item.dwTypeData = closeLabel;
+		SetMenuItemInfoW(m_hmenu, ID_CLOSE, FALSE, &item);
+	}
 	EnableMenuItem(m_hmenu, ID_KILLCLIENTS,
 		settings->getAllowEditClients() ? MF_ENABLED : MF_GRAYED);
 	EnableMenuItem(m_hmenu, ID_OUTGOING_CONN,
