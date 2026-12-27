@@ -16,6 +16,29 @@
 
 extern HINSTANCE	hInstResDLL;
 
+namespace {
+void RuleText(UINT id, LPCWSTR fallback, wchar_t (&text)[128])
+{
+	if (!LoadStringW(hInstResDLL, id, text, _countof(text)))
+		wcscpy_s(text, fallback);
+}
+
+void ShowAction(HWND list, int index, char action, bool insert)
+{
+	wchar_t text[128];
+	switch (action) {
+	case '+': RuleText(IDS_SETTINGS_RULE_ACCEPT, L"Allow", text); break;
+	case '?': RuleText(IDS_SETTINGS_RULE_QUERY, L"Query", text); break;
+	default: RuleText(IDS_SETTINGS_RULE_REJECT, L"Refuse", text); break;
+	}
+	LVITEMW item = {};
+	item.mask = LVIF_TEXT;
+	item.iItem = index;
+	item.pszText = text;
+	SendMessageW(list, insert ? LVM_INSERTITEMW : LVM_SETITEMW, 0, (LPARAM)&item);
+}
+}
+
 RulesListView::RulesListView()
 {
 
@@ -31,49 +54,27 @@ void RulesListView::init(HWND hListView)
 	if (hListView) {
 		ListView_DeleteAllItems(hListView);
 
-		LVCOLUMN lvCol;
+		wchar_t text[128];
+		LVCOLUMNW lvCol = {};
 		lvCol.mask = LVCF_TEXT | LVCF_WIDTH;
-		lvCol.cx = 100;  // Column width
-		lvCol.pszText = const_cast<char*>("Action");
-		ListView_InsertColumn(hListView, 0, &lvCol);
-		lvCol.cx = 300;  // Column width
-		lvCol.pszText = const_cast<char*>("Rule");
-		ListView_InsertColumn(hListView, 1, &lvCol);
+		lvCol.pszText = text;
+		lvCol.cx = 100;
+		RuleText(IDS_RULE_ACTION, L"Action", text);
+		SendMessageW(hListView, LVM_INSERTCOLUMNW, 0, (LPARAM)&lvCol);
+		lvCol.cx = 300;
+		RuleText(IDS_RULE_COLUMN, L"Rule", text);
+		SendMessageW(hListView, LVM_INSERTCOLUMNW, 1, (LPARAM)&lvCol);
 		lvCol.cx = 0;
-		lvCol.pszText = const_cast<char*>("string");
-		ListView_InsertColumn(hListView, 2, &lvCol);
+		wcscpy_s(text, L"string");
+		SendMessageW(hListView, LVM_INSERTCOLUMNW, 2, (LPARAM)&lvCol);
 
 		index = 0;
-	char * authHost = _strdup(settings->getAuthhosts());
-	if (authHost != 0) {
-		char* context = NULL;
-		char* token = strtok_s(authHost, delimiter, &context);
-		while (token != nullptr) {
-
-				{
-					LVITEM lvItem;
-					lvItem.mask = LVIF_TEXT;          // Specifies that we're adding text
-					lvItem.iItem = index;             // Item index (position)
-					lvItem.iSubItem = 0;
-					switch (token[0])
-					{
-					case '-':
-						lvItem.pszText = "Refuse";  // Item text
-						ListView_InsertItem(hListView, &lvItem);
-						break;
-					case '+':
-						lvItem.pszText = "Allow";  // Item text
-						ListView_InsertItem(hListView, &lvItem);
-						break;
-					case '?':
-						lvItem.pszText = "Query";  // Item text
-						ListView_InsertItem(hListView, &lvItem);
-						break;
-					default:
-						lvItem.pszText = "Refuse";  // Item text							
-						ListView_InsertItem(hListView, &lvItem);
-					}
-				}
+		char* authHost = _strdup(settings->getAuthhosts());
+		if (authHost) {
+			char* context = nullptr;
+			char* token = strtok_s(authHost, delimiter, &context);
+			while (token != nullptr) {
+				ShowAction(hListView, index, token[0], true);
 				char restOfString[1024];
 				strcpy_s(restOfString, token + 1);
 				ListView_SetItemText(hListView, index, 1, const_cast<char*>(restOfString));
@@ -82,34 +83,14 @@ void RulesListView::init(HWND hListView)
 				index++;
 				token = strtok_s(nullptr, delimiter, &context);
 			}
+			free(authHost);
 		}
 	}
 }
 
 void RulesListView::addItem(char* caption)
 {
-	LVITEM lvItem;
-	lvItem.mask = LVIF_TEXT;          // Specifies that we're adding text
-	lvItem.iItem = index;             // Item index (position)
-	lvItem.iSubItem = 0;
-	switch (caption[0])
-	{
-	case '-':
-		lvItem.pszText = "Refuse";  // Item text
-		ListView_InsertItem(hListView, &lvItem);
-		break;
-	case '+':
-		lvItem.pszText = "Allow";  // Item text
-		ListView_InsertItem(hListView, &lvItem);
-		break;
-	case '?':
-		lvItem.pszText = "Query";  // Item text
-		ListView_InsertItem(hListView, &lvItem);
-		break;
-	default:
-		lvItem.pszText = "Refuse";  // Item text							
-		ListView_InsertItem(hListView, &lvItem);
-	}
+	ShowAction(hListView, index, caption[0], true);
 	char restOfString[1024];
 	strcpy_s(restOfString, caption + 1);
 	ListView_SetItemText(hListView, index, 1, const_cast<char*>(restOfString));
@@ -119,28 +100,7 @@ void RulesListView::addItem(char* caption)
 
 void RulesListView::updateItem(int index, char* caption)
 {
-	LVITEM lvItem;
-	lvItem.mask = LVIF_TEXT;          // Specifies that we're adding text
-	lvItem.iItem = index;             // Item index (position)
-	lvItem.iSubItem = 0;
-	switch (caption[0])
-	{
-	case '-':
-		lvItem.pszText = "Refuse";  // Item text
-		ListView_SetItemText(hListView, index, 0, "Refuse");
-		break;
-	case '+':
-		lvItem.pszText = "Allow";  // Item text
-		ListView_SetItemText(hListView, index, 0, "Allow");
-		break;
-	case '?':
-		lvItem.pszText = "Query";  // Item text
-		ListView_SetItemText(hListView, index, 0, "Query");
-		break;
-	default:
-		lvItem.pszText = "Refuse";  // Item text							
-		ListView_SetItemText(hListView, index, 0, "Refuse");
-	}
+	ShowAction(hListView, index, caption[0], false);
 	char restOfString[1024];
 	strcpy_s(restOfString, caption + 1);
 	ListView_SetItemText(hListView, index, 1, const_cast<char*>(restOfString));
@@ -299,7 +259,9 @@ bool RulesListView::onInitDialog(HWND hwnd)
 	}
 	else {
 		SetDlgItemText(hwnd, IDC_FIRST_IP, "");
-		SetWindowText(hwnd, "UltraVNC Server - Add IPv4 Access Rule");
+		wchar_t text[128];
+		RuleText(IDS_RULE_ADD, L"UltraVNC Server - Add IPv4 Access Rule", text);
+		SetWindowTextW(hwnd, text);
 	}
 	HICON hIcon = LoadIcon(GetModuleHandle(NULL), MAKEINTRESOURCE(IDI_WINVNC));
 	SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
@@ -352,7 +314,9 @@ void RulesListView::onOkButtonClick(HWND hwnd)
 	else if (SendMessage(GetDlgItem(hwnd, IDC_QUERY), BM_GETCHECK, 0, 0) == BST_CHECKED)
 		rule[0] = '?';
 	else {
-		SetDlgItemText(hwnd, IDC_ERROR_TEXT, "No action selected");
+		wchar_t text[128];
+		RuleText(IDS_RULE_MISSING, L"No action selected", text);
+		SetDlgItemTextW(hwnd, IDC_ERROR_TEXT, text);
 		return;
 	}
 
@@ -360,7 +324,9 @@ void RulesListView::onOkButtonClick(HWND hwnd)
 	strcat_s(rule, first);
 
 	if (!isValidIPAddress(first)) {
-		SetDlgItemText(hwnd, IDC_ERROR_TEXT, "Ip address is invalid");
+		wchar_t text[128];
+		RuleText(IDS_RULE_INVALID, L"IP address is invalid", text);
+		SetDlgItemTextW(hwnd, IDC_ERROR_TEXT, text);
 		return;
 	}
 
