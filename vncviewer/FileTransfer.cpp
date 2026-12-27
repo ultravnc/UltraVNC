@@ -4759,7 +4759,7 @@ void FileTransfer::PreparePaste(HWND dialog)
 		ListView_SetItemState(list, -1, 0, LVIS_SELECTED);
 		SetStatus(FilePaste::Label(m_hInstResDLL, IDS_PASTE_INVALID, L"Copy the items again.").data());
 	};
-	if (copied.sequence != GetClipboardSequenceNumber() || m_pCC->m_opts->m_ViewOnly ||
+	if (!copied.current() || m_pCC->m_opts->m_ViewOnly ||
 		m_pCC->m_opts->m_DisableClipboard) return failed();
 	const auto drive = GetDriveTypeW(copied.parent.substr(0, 3).c_str());
 	if (drive != DRIVE_FIXED && drive != DRIVE_REMOVABLE) return failed();
@@ -4772,7 +4772,7 @@ void FileTransfer::PreparePaste(HWND dialog)
 	if (!IsWindow(dialog)) return;
 	wchar_t current[MAX_PATH] = {};
 	GetDlgItemTextW(dialog, IDC_CURR_LOCAL, current, MAX_PATH);
-	if (copied.parent != current || copied.sequence != GetClipboardSequenceNumber()) return failed();
+	if (copied.parent != current || !copied.current()) return failed();
 	ListView_SetItemState(list, -1, 0, LVIS_SELECTED);
 	std::vector<int> matches;
 	const int count = ListView_GetItemCount(list);
@@ -4788,7 +4788,7 @@ void FileTransfer::PreparePaste(HWND dialog)
 		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return failed();
 		matches.push_back(i);
 	}
-	if (matches.size() != copied.names.size() || copied.sequence != GetClipboardSequenceNumber()) return failed();
+	if (matches.size() != copied.names.size() || !copied.current()) return failed();
 	for (int i : matches) ListView_SetItemState(list, i, LVIS_SELECTED, LVIS_SELECTED);
 	ListView_EnsureVisible(list, matches.front(), FALSE);
 	CheckButtonState(dialog);
@@ -4828,9 +4828,9 @@ bool FileTransfer::CanPasteDirectly(HWND dialog)
 	FilePaste::Selection expected;
 	std::swap(expected, directPaste);
 	if (!(m_remoteFTCapabilities.load() & rfbFTCapExplorerTarget) ||
-		expected.names.empty() || pasteTargetPending || !expected.sequence || !pasteShortcut || !m_fFTAllowed || m_fFileCommandPending ||
+		expected.names.empty() || pasteTargetPending || (!expected.dropped && !pasteShortcut) || !m_fFTAllowed || m_fFileCommandPending ||
 		!m_pCC->m_running || m_pCC->m_opts->m_DisableClipboard || m_pCC->m_opts->m_ViewOnly ||
-		expected.sequence != GetClipboardSequenceNumber() || expected.sequence == ignoreSequence)
+		!expected.current() || (!expected.dropped && expected.sequence == ignoreSequence))
 		return false;
 	wchar_t source[MAX_PATH] = {}, dest[MAX_PATH] = {};
 	GetDlgItemTextW(dialog, IDC_CURR_LOCAL, source, MAX_PATH);
@@ -4853,7 +4853,7 @@ bool FileTransfer::CanPasteDirectly(HWND dialog)
 		DWORD attributes = GetFileAttributesW((expected.parent + name).c_str());
 		if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
 	}
-	return expected.names.empty() && expected.sequence == GetClipboardSequenceNumber();
+	return expected.names.empty() && expected.current();
 }
 
 int FileTransfer::DoDialog()

@@ -1648,6 +1648,7 @@ BEGIN
     IDS_VIEWER_SYSMENU_SAVE_AS "Save As"
     IDS_VIEWER_SYSMENU_CLEAR_SAVED_PASSWORD "Clear Saved Password"
     IDS_VIEWER_SYSMENU_CLOSE_DAEMON "Close Daemon"
+    IDS_DROP_DENIED "Check view-only mode, clipboard and file transfer permissions."
     IDS_PASTE_ENABLE "Ctrl+V sends files directly (this session)"
     IDS_PASTE_NOW "Paste files to remote folder..."
     IDS_PASTE_INVALID "Copy files or folders from one local folder first. Cut, links and unsupported paths cannot be pasted."

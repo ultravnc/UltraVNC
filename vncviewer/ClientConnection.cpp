@@ -8821,7 +8821,9 @@ void ClientConnection::GTGBS_CreateDisplay()
 			  m_hInstResDLL,
 			  (LPVOID)this);
 	helper::SafeSetWindowUserData(m_hwndMain, (LONG_PTR)this);
-	ImmAssociateContext(m_hwndMain, NULL);	
+	ImmAssociateContext(m_hwndMain, NULL);
+	if (!m_opts->m_restricted)
+		DragAcceptFiles(m_hwndMain, TRUE);
 }
 
 //
@@ -9136,9 +9138,10 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 				break;
 			case WM_SYSCHAR:
 				return true;
+			case WM_DROPFILES:
 			case WM_SYSCOMMAND:
 				{
-					switch (LOWORD(wParam))
+					switch (iMsg == WM_DROPFILES ? ID_CLIPBOARD_PASTE_FILES : LOWORD(wParam))
 					{
 					case ID_SW:
 						{
@@ -9502,21 +9505,36 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 					case ID_CLIPBOARD_PASTE_FILES:
 					{
 						auto ft = _this->m_pFileTransfer;
-						DWORD sequence = ft ? ft->shortcutSequence : 0;
-						if (ft) ft->shortcutSequence = 0;
-						if (!ft || !_this->m_running || _this->m_opts->m_DisableClipboard || _this->m_opts->m_ViewOnly ||
-							!_this->m_fServerKnowsFileTransfer || _this->m_opts->m_szUploadLocal[0]) return 0;
+						struct DropHandle {
+							HDROP value;
+							~DropHandle() { if (value) DragFinish(value); }
+						} drop{ iMsg == WM_DROPFILES ? reinterpret_cast<HDROP>(wParam) : nullptr };
+						POINT point{};
+						if (iMsg == WM_DROPFILES && (!drop.value || !DragQueryPoint(drop.value, &point)))
+							return 0;
+						DWORD sequence = ft && !drop.value ? ft->shortcutSequence : 0;
+						if (ft && !drop.value) ft->shortcutSequence = 0;
+						if (!ft || !_this->m_running || _this->m_opts->m_restricted || _this->m_opts->m_DisableClipboard || _this->m_opts->m_ViewOnly ||
+							!_this->m_fServerKnowsFileTransfer || _this->m_opts->m_szUploadLocal[0]) {
+							if (drop.value) MessageBoxW(hwnd, FilePaste::Label(m_hInstResDLL, IDS_DROP_DENIED, L"File transfer is unavailable for this connection.").c_str(), L"UltraVNC", MB_ICONWARNING);
+							return 0;
+						}
 						if (ft->m_fFileTransferRunning || _this->m_pTextChat->m_fTextChatRunning) {
 							MessageBoxW(hwnd, FilePaste::Label(m_hInstResDLL, IDS_PASTE_BUSY, L"Finish the current transfer or chat first.").c_str(), L"UltraVNC", MB_OK);
 							return 0;
 						}
 						FilePaste::Selection copied;
-						if (!FilePaste::Read(hwnd, copied)) {
+						if (!(drop.value ? FilePaste::ParseDrop(drop.value, copied) : FilePaste::Read(hwnd, copied))) {
 							MessageBoxW(hwnd, FilePaste::Label(m_hInstResDLL, IDS_PASTE_INVALID, L"Copy files from one local folder first.").c_str(), L"UltraVNC", MB_ICONWARNING);
 							return 0;
 						}
 						if (sequence && copied.sequence != sequence) return 0;
-						if (sequence && ft->pasteShortcut) ft->directPaste = copied;
+						if (drop.value) {
+							copied.dropped = true;
+							DragFinish(drop.value);
+							drop.value = nullptr;
+						}
+						if (copied.dropped || (sequence && ft->pasteShortcut)) ft->directPaste = copied;
 						ft->pasteSelection = std::move(copied);
 						SendMessage(hwnd, WM_SYSCOMMAND, ID_FILETRANSFER, 0);
 						ft->pasteSelection = {};
