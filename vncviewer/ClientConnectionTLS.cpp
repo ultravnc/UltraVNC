@@ -12,6 +12,7 @@
 // VeNCrypt authentication with TLS encrypted transport
 
 #include "ClientConnection.h"
+#include "ViewerText.h"
 #include "Exception.h"
 #include "AuthDialog.h"
 #include "rfb.h"
@@ -102,6 +103,8 @@ struct TLSSession
 	SecBuffer		inBuffers[5], outBuffers[5];
 	SecPkgContext_StreamSizes tlsSizes;
 	char			lastError[1024];
+	wchar_t			lastErrorWide[1024] = {};
+	HRESULT			lastErrorCode = S_OK;
 	wchar_t			cipherSuite[128] = {};
 	bool			modernCredentials;
 
@@ -494,7 +497,7 @@ struct TLSSession
 		chainParams.cbSize = sizeof(chainParams);
 		if (!CertGetCertificateChain(NULL, pRemoteCert, NULL, NULL, &chainParams, CERT_CHAIN_REVOCATION_CHECK_CHAIN, 0, &pChainContext))
 		{
-			SetLastError("CertGetCertificateChain failed", FACILITY_WIN32 | GetLastError());
+			SetLastError("CertGetCertificateChain failed", HRESULT_FROM_WIN32(GetLastError()));
 			goto Exit;
 		}
 		if (pChainContext->cChain == 0)
@@ -510,7 +513,7 @@ struct TLSSession
 		policyStatus.cbSize = sizeof(policyStatus);
 		if (!CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, pChainContext, &policyPara, &policyStatus))
 		{
-			SetLastError("CertVerifyCertificateChainPolicy failed", FACILITY_WIN32 | GetLastError());
+			SetLastError("CertVerifyCertificateChainPolicy failed", HRESULT_FROM_WIN32(GetLastError()));
 			goto Exit;
 		}
 		if (FAILED(policyStatus.dwError))
@@ -575,21 +578,23 @@ private:
 
 	bool SetLastError(char *error, HRESULT hr = S_OK)
 	{
+		lastErrorCode = hr;
+		lastErrorWide[0] = L'\0';
 		if (hr != S_OK)
 		{
-			wchar_t wmsg[1024];
-			FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, hr, 0, wmsg, _countof(wmsg), NULL);
-			for (int i = (int)wcslen(wmsg) - 1; i >= 0 && !wmsg[i + 1]; i--)
-				if (wmsg[i] == L'\r' || wmsg[i] == L'\n' || wmsg[i] == L'.')
-					wmsg[i] = L'\0';
-			char msg[1024];
-			WideCharToMultiByte(CP_ACP, 0, wmsg, -1, msg, sizeof(msg), NULL, NULL);
-			if (error)
-				sprintf_s(lastError, "%s. %s (0x%X)", error, msg, hr);
-			else
-				sprintf_s(lastError, "%s (0x%X)", msg, hr);
-		} 
-		else strcpy_s(lastError, error);
+			DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+				NULL, hr, 0, lastErrorWide, _countof(lastErrorWide), NULL);
+			if (!length)
+				lastErrorWide[0] = L'\0';
+			while (length && (lastErrorWide[length - 1] == L'\r' || lastErrorWide[length - 1] == L'\n'))
+				lastErrorWide[--length] = L'\0';
+			char message[1024] = {};
+			WideCharToMultiByte(CP_ACP, 0, lastErrorWide, -1, message, _countof(message), NULL, NULL);
+			_snprintf_s(lastError, _TRUNCATE, "%s%s%s (0x%08X)",
+				error ? error : "", error && message[0] ? ". " : "", message, static_cast<unsigned>(hr));
+		}
+		else
+			strcpy_s(lastError, error ? error : "");
 		return false;
 	}
 };
@@ -813,23 +818,38 @@ void ClientConnection::AuthVeNCrypt()
 			while (!done)
 			{
 				int nButtonPressed = 0;
-				WCHAR msg[1024];
-				swprintf_s(msg, L"%hs\n\nDo you want to continue?\n", session.lastError);
+				std::wstring reason;
+				switch (session.lastErrorCode)
+				{
+				case CERT_E_UNTRUSTEDROOT: reason = ViewerText(IDS_CERT_UNTRUSTED_ROOT); break;
+				case CERT_E_CN_NO_MATCH: reason = ViewerText(IDS_CERT_NAME_MISMATCH); break;
+				case CERT_E_EXPIRED: reason = ViewerText(IDS_CERT_EXPIRED); break;
+				default: reason = session.lastErrorWide; break;
+				}
+				if (reason.empty())
+					reason = ViewerText(IDS_CERT_UNKNOWN_ERROR);
+				wchar_t errorCode[16];
+				swprintf_s(errorCode, L"0x%08X", static_cast<unsigned>(session.lastErrorCode));
+				const auto message = reason + L" (" + errorCode + L")\n\n" + ViewerText(IDS_CERT_CONTINUE);
+				const auto title = ViewerText(IDS_L88);
+				const auto instruction = ViewerText(IDS_CERT_INVALID);
+				const auto view = ViewerText(IDS_CERT_VIEW);
+				const auto remember = ViewerText(IDS_CERT_REMEMBER);
 				TASKDIALOGCONFIG tc = { 0 };
-				const TASKDIALOG_BUTTON buttons[] = { { IDNO, L"View Certificate" } };
+				const TASKDIALOG_BUTTON buttons[] = { { IDNO, view.c_str() } };
 				BOOL bPersist = FALSE;
 				tc.cbSize = sizeof(tc);
 				tc.dwFlags = TDF_SIZE_TO_CONTENT;
 				tc.dwCommonButtons = TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON;
-				tc.pszWindowTitle = L"UltraVNC Viewer - Warning";
+				tc.pszWindowTitle = title.c_str();
 				tc.hInstance = m_hInstResDLL;
 				tc.pszMainIcon = MAKEINTRESOURCEW(IDR_TRAY);
-				tc.pszMainInstruction = L"Invalid server certificate";
-				tc.pszContent = msg;
+				tc.pszMainInstruction = instruction.c_str();
+				tc.pszContent = message.c_str();
 				tc.pButtons = buttons;
 				tc.cButtons = _countof(buttons);
 				tc.nDefaultButton = 1;
-				tc.pszVerificationText = L"Don't ask anymore";
+				tc.pszVerificationText = remember.c_str();
 				TaskDialogIndirect(&tc, &nButtonPressed, NULL, &bPersist);
 				switch (nButtonPressed)
 				{
