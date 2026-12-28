@@ -8888,7 +8888,7 @@ LRESULT CALLBACK ClientConnection::GTGBS_StatusProc(HWND hwnd, UINT iMsg, WPARAM
 				Rect.bottom - Rect.top,
 				SWP_SHOWWINDOW);
 
-			char wt[MAX_PATH]{};
+			wchar_t wt[MAX_PATH]{};
 			ClientConnection *_this = (ClientConnection *)lParam;
             helper::SafeSetWindowUserData(hwnd, lParam);
 
@@ -8905,8 +8905,8 @@ LRESULT CALLBACK ClientConnection::GTGBS_StatusProc(HWND hwnd, UINT iMsg, WPARAM
 
 			if (_this->m_host != NULL) {
 				SetDlgItemTextW(hwnd,IDC_VNCSERVER,_this->m_host);
-				_snwprintf_s((wchar_t*)wt,MAX_PATH,_TRUNCATE,L"%s %s",sz_L72,_this->m_host);
-				SetWindowTextW(hwnd,(LPCWSTR)wt);
+				_snwprintf_s(wt, _countof(wt), _TRUNCATE, L"%s %s", sz_L72, _this->m_host);
+				SetWindowTextW(hwnd, wt);
 			} else {
 				SetDlgItemTextW(hwnd,IDC_VNCSERVER,L"");
 				SetWindowTextW(hwnd,sz_L73);
