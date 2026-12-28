@@ -448,7 +448,7 @@ BOOL vncMenu::DeleteNotificationIcon()
 
 void vncMenu::setToolTip()
 {
-	LoadStringW(hInstResDLL, IDI_WINVNC, m_tooltip, sizeof(m_tooltip));
+	LoadStringW(hInstResDLL, IDI_WINVNC, m_tooltip, _countof(m_tooltip));
 	wcsncat_s(m_tooltip, L" - ", _TRUNCATE);
 	if (m_server->SockConnected()) {
 		char ipstring[100];
