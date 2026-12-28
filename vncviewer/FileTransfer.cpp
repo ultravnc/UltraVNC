@@ -34,7 +34,6 @@
 #include "stdhdrs.h"
 #include "vncviewer.h"
 #include "FileTransfer.h"
-#include "ViewerText.h"
 #include "PrintJob.h"
 #include "ViewerText.h"
 #include "ViewerBounds.h"
