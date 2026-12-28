@@ -2125,9 +2125,12 @@
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='OldCPU|x64'">_UNICODE;UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='RelIPv6|x64'">_UNICODE;UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="PrintJob.cpp" />
     <ClCompile Include="sessiondialogLoadSave.cpp" />
     <ClCompile Include="SessionDialogTabs.cpp" />
+    <ClCompile Include="SessionRecorder.cpp" />
     <ClCompile Include="Snapshot.cpp" />
+    <ClCompile Include="..\avilog\avilog\AVIGenerator.cpp" />
     <ClCompile Include="stdhdrs.cpp">
       <AdditionalIncludeDirectories Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">_UNICODE;UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -2419,7 +2422,9 @@
     <ClInclude Include="Natplugin.h" />
     <ClInclude Include="res\resource.h" />
     <ClInclude Include="rfb.h" />
+    <ClInclude Include="PrintJob.h" />
     <ClInclude Include="SessionDialog.h" />
+    <ClInclude Include="SessionRecorder.h" />
     <ClInclude Include="stdhdrs.h" />
     <ClInclude Include="TextChat.h" />
     <ClInclude Include="UltraVNCHelperFunctions.h" />

@@ -19,6 +19,8 @@ struct Selection {
     std::wstring parent;
     std::set<std::wstring> names;
     DWORD sequence = 0;
+    bool dropped = false;
+    bool current() const { return dropped || (sequence && sequence == GetClipboardSequenceNumber()); }
 };
 
 // The existing transfer queue operates on one directory at a time. Never

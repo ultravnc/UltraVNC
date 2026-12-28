@@ -41,6 +41,7 @@ extern "C"
 }
 #include "FileTransfer.h" // sf@2002
 #include "TextChat.h" // sf@2002
+#include "SessionRecorder.h"
 //#include "bmpflasher.h"
 #include "MRU.h"
 // #include <DSMPlugin/DSMPlugin.h> // sf@2002
@@ -66,9 +67,11 @@ extern "C"
 #include "vnctouch.h"
 #define TOUCH_REGISTER_TIMER 1014
 #define TOUCH_SLEEP_TIMER 1015
+#define IDT_RECORD_TIMER 1017
 class vnctouch;
 #endif
 extern const UINT FileTransferSendPacketMessage;
+extern const UINT PrintJobReceivedMessage;
 
 #ifndef maximum
 #define maximum(a,b)            (((a) > (b)) ? (a) : (b))
@@ -876,6 +879,14 @@ private:
 
 	ViewerDirectxClass *directx_output;
 	bool directx_used;
+
+	// Session recording to .mp4/.avi
+	SessionRecorder *m_pSessionRecorder;
+	BYTE *m_recBuffer;
+	UINT m_recBufSize;
+	void ToggleRecording(HWND hwnd);
+	void UpdateRecordMenuState(bool recording);
+	void CaptureRecordFrame();
 
 
 	jpeg_source_mgr m_jpegSrcManager;

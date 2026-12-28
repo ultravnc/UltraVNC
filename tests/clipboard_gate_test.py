@@ -15,12 +15,12 @@ fixture = r"""
 #include <cassert>
 #include <atomic>
 #define rfbFTCapExplorerTarget 0x00000001
+#define GetClipboardSequenceNumber() 123u
 #include "ClipboardFiles.h"
 #define IDC_CURR_LOCAL 1
 #define IDC_CURR_REMOTE 2
 #define IDC_LOCAL_FILELIST 3
 #define FT_LPARAM_UNREADABLE 1
-#define GetClipboardSequenceNumber() 123u
 struct Options { bool m_DisableClipboard=false, m_ViewOnly=false; };
 struct Client { bool m_running=true; Options* m_opts; };
 struct FileTransfer {
@@ -73,6 +73,13 @@ int wmain() {
     ft.pasteTargetPending=true; assert(!test()); ft.pasteTargetPending=false;
     ft.ignoreSequence=123; assert(!test()); ft.ignoreSequence=0;
     copied.sequence=124; assert(!test()); copied.sequence=123;
+    copied.dropped=true; copied.sequence=0; ft.pasteShortcut=false;
+    assert(test()); assert(!ft.CanPasteDirectly(dlg));
+    ft.m_remoteFTCapabilities=0; assert(!test()); ft.m_remoteFTCapabilities=rfbFTCapExplorerTarget;
+    opts.m_ViewOnly=true; assert(!test()); opts.m_ViewOnly=false;
+    opts.m_DisableClipboard=true; assert(!test()); opts.m_DisableClipboard=false;
+    ft.m_fFTAllowed=false; assert(!test()); ft.m_fFTAllowed=true;
+    copied.dropped=false; assert(!test()); copied.sequence=123; ft.pasteShortcut=true;
     SetDlgItemTextW(dlg,2,L"D:\\other\\"); assert(!test());
     SetDlgItemTextW(dlg,2,ft.pasteDirectory); assert(test());
     ListView_SetItemState(list,0,0,LVIS_SELECTED); assert(!test());

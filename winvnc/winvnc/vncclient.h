@@ -324,6 +324,16 @@ public:
 	void FinishFileReception();
 	bool SendFileChunk();
 	void FinishFileSending();
+
+	// Print job push (server -> viewer printer). Uses the rfbFilePrintJob
+	// content type on the File Transfer channel.
+	bool StartPrintJobSend(const WCHAR* szPathW);
+	static DWORD WINAPI PrintJobWatcherProc(LPVOID arg);
+	bool m_supportsRemotePrint;
+	std::atomic<bool> m_fPrintJobSending;
+	WCHAR m_szPrintJobPathW[MAX_PATH * 4];
+	HANDLE m_hPrintJobStop;
+	HANDLE m_hPrintJobThread;
 	bool GetSpecialFolderPath(int nId, char* szPath);
 	int  ZipPossibleDirectory(LPSTR szSrcFileName);
 	int  CheckAndZipDirectoryForChecksuming(LPSTR szSrcFileName);
@@ -595,7 +605,7 @@ protected:
 	DWORD m_dwNbBytesWritten;
 	DWORD m_dwTotalNbBytesWritten;
 	bool m_fFileDownloadError;
-	bool m_fFileDownloadRunning;
+	std::atomic<bool> m_fFileDownloadRunning;
     bool m_fFileSessionOpen;
 
     // 8 April 2008 jdp
@@ -608,7 +618,7 @@ protected:
 	int m_nPacketCount;
 	bool m_fCompressionEnabled;
 	bool m_fFileUploadError;
-	bool m_fFileUploadRunning;
+	std::atomic<bool> m_fFileUploadRunning;
 
 	// sf@2004 - Delta Transfer
 	char*	m_lpCSBuffer;

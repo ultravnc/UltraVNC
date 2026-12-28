@@ -68,6 +68,8 @@ PcHelpWare and uvnc2me are not RFB compatible.
 
 #### Viewer file paste
 
+Drop files or folders from one local Explorer directory onto the connected Viewer to copy them. A drop is a one-time send gesture. It does not enable Ctrl+V or replace the clipboard. The destination is the foreground Explorer folder on the remote PC, regardless of the pointer position. If the Viewer cannot identify the folder, select it in File Transfer. Windows may block drops from a non-elevated Explorer to an elevated Viewer.
+
 Copy files or folders in one local Explorer directory and use the Viewer's Clipboard menu to paste them. Direct Ctrl+V requires explicit opt-in for each connection. The remote folder is detected only when the peer negotiates the UltraVNC file-transfer capability. Service mode requires file-transfer user impersonation and a logged-in user's token; with impersonation disabled you must choose the remote folder manually. If Explorer is unavailable, hangs, has multiple tabs sharing the foreground window (Windows 11), or the target is outside the configured file-transfer root, choose the destination manually. Normal file-transfer permissions and overwrite prompts still apply.
 
 ---

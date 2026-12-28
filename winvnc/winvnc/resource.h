@@ -600,12 +600,19 @@
 #define IDS_SETTINGS_SERVICE_MISSING                32937
 #define IDS_SETTINGS_SERVICE_RUNNING                32938
 #define IDS_SETTINGS_SERVICE_STOPPED                32939
+#define IDS_TRAY_RESTART_SERVER                     32940
+#define IDS_TRAY_SHUTDOWN_SERVER                    32941
+#define IDS_RULE_ACTION                             32946
+#define IDS_RULE_COLUMN                             32947
+#define IDS_RULE_MISSING                            32948
+#define IDS_RULE_INVALID                            32949
+#define IDS_RULE_ADD                                32950
 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        213
-#define _APS_NEXT_COMMAND_VALUE         32940
+#define _APS_NEXT_COMMAND_VALUE         32951
 #define _APS_NEXT_CONTROL_VALUE         1391
 #define _APS_NEXT_SYMED_VALUE           101
 #endif

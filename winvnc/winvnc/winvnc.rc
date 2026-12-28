@@ -1207,6 +1207,8 @@ BEGIN
     IDS_LDAPAUTHNT4_DLL_NOT_FOUND "ldapauthnt4.dll not found"
     IDS_LDAPAUTH9X_DLL_NOT_FOUND "ldapauth9x.dll not found"
     IDS_KILL_VIEWERS_QUESTION "Do you want to kill all connected Viewers?"
+    IDS_TRAY_RESTART_SERVER "Restart UltraVNC Server"
+    IDS_TRAY_SHUTDOWN_SERVER "Shutdown UltraVNC Server"
     IDS_RESTART_SERVER_QUESTION "Do you want to restart the UltraVNC Server?"
     IDS_CLOSE_SERVER_QUESTION "Do you want to close the UltraVNC Server?"
     IDS_REBOOT_SYSTEM_QUESTION "Do you want to reboot the System?"

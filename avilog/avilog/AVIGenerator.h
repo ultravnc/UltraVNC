@@ -83,10 +83,10 @@ public:
 	CAVIGenerator();
 #ifdef _AVIGENERATOR_USE_MFC
 	//! Inplace constructor with CView
-	CAVIGenerator(LPCTSTR sFileName, CView* pView, DWORD dwRate);
+	CAVIGenerator(LPCSTR sFileName, CView* pView, DWORD dwRate);
 #endif
 	//! Inplace constructor with BITMAPINFOHEADER
-	CAVIGenerator(LPCTSTR sFileName, LPCTSTR sPath,LPBITMAPINFOHEADER lpbih, DWORD dwRate);
+	CAVIGenerator(LPCSTR sFileName, LPCSTR sPath, LPBITMAPINFOHEADER lpbih, DWORD dwRate);
 	~CAVIGenerator();
 	//@}
 
@@ -116,7 +116,7 @@ public:
 	//! returns a pointer to bitmap info
 	LPBITMAPINFOHEADER GetBitmapHeader()							{	return &m_bih;};
 	//! sets the name of the ouput file (should be .avi)
-	void SetFileName(LPCTSTR _sFileName)							{	strcpy_s(m_sFile,_sFileName); MakeExtAvi();};
+	void SetFileName(LPCSTR _sFileName)							{	strcpy_s(m_sFile,_sFileName); MakeExtAvi();};
 	//! Sets FrameRate (should equal or greater than one)
 	void SetRate(DWORD dwRate)										{	m_dwRate=dwRate;};
 	//@}
@@ -124,7 +124,7 @@ public:
 	//! \name Error handling
 	//@{
 	//! returns last  error message
-	LPCTSTR GetLastErrorMessage() const								{	return m_sError;};
+	LPCSTR GetLastErrorMessage() const								{	return m_sError;};
 	//@}
 	bool read(AVICOMPRESSOPTIONS opts);
 	bool save(AVICOMPRESSOPTIONS opts);
@@ -132,7 +132,7 @@ public:
 protected:	
 	//! name of output file
 	char m_sFile[1024];
-	char mypath[1024];
+	wchar_t mypath[1024];
 	//! Frame rate 
 	DWORD m_dwRate;	
 	//! structure contains information for a single stream
@@ -151,6 +151,7 @@ private:
 	PAVISTREAM m_pStream;		
 	//! Address of the compressed video stream
 	PAVISTREAM m_pStreamCompressed; 
+	bool m_aviFileInited;
 };
 
 #endif // !defined(AFX_AVIGENERATOR_H__6BAF2E9D_3866_4779_A43B_D1B21E7E4F39__INCLUDED_)

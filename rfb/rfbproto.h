@@ -554,6 +554,7 @@ typedef struct {
 #define rfbEncodingChatFileTransfer         0xFFFF8007
 #define rfbEncodingExtendedMouseButtons     0xFFFFFEC4 /* -316 */
 #define rfbEncodingHighResolutionWheel      0xFFFF8008
+#define rfbEncodingRemotePrint              0xFFFF8009
 
 // Same encoder number as in tight 
 /*
@@ -1188,6 +1189,9 @@ typedef struct _rfbFileTransferMsg {
 #define rfbFileTransferProtocolVersion 17 // indicates File Transfer Protocol version understood by sender. contentParam is version #
 #define rfbFileTransferCapabilities 18 // File transfer capability mask in size, no payload
 #define rfbFTCapExplorerTarget      0x00000001
+#define rfbFilePrintJob			19 // Server pushes an XPS print job to the viewer. Wire format
+								   // mirrors rfbFileHeader (name+sizeH, then ack, rfbFilePacket,
+								   // rfbEndOfFile); viewer prints instead of storing the file.
 
 								// rfbDirContentRequest client Request - content params 
 #define rfbRDirContent			1 // Request a Server Directory contents
