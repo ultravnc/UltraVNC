@@ -1615,6 +1615,37 @@ END
 
 STRINGTABLE
 BEGIN
+    IDS_VIEWER_PRODUCT_NAME "UltraVNC Viewer"
+    IDS_VIEWER_KEY_WARNING "Using the VNC password as the encryption key is unsafe."
+    IDS_VIEWER_KEY_RISK "Your password could be compromised."
+    IDS_VIEWER_ENCRYPTION_READY "Encryption initialized."
+    IDS_UPLOAD_ERROR "Upload Error"
+    IDS_UPLOAD_STATUS "Upload Status"
+    IDS_UPLOAD_COMPLETE "Upload Complete"
+    IDS_UPLOAD_LOCAL "The local path is empty."
+    IDS_UPLOAD_REMOTE "The remote path is empty."
+    IDS_UPLOAD_MISSING "Local file not found:\n%s"
+    IDS_UPLOAD_DENIED "The server did not grant file transfer permission.\nTimeout: 10 seconds."
+    IDS_UPLOAD_ABORT "The upload was canceled."
+    IDS_UPLOAD_FAILED "Upload failed."
+    IDS_UPLOAD_SUCCESS "Upload complete.\n\nLocal: %s\nRemote: %s"
+    IDS_VIEWER_UNZIPPED "Folder extracted."
+    IDS_VIEWER_UNZIPPING "Extracting folders. Please wait..."
+    IDS_VIEWER_SECURE_FAILED "SecureVNC authentication failed. The plugin interface is unavailable."
+    IDS_VIEWER_CLIP_LIMIT "The clipboard contains more than 4096 characters. Nothing was typed."
+    IDS_VIEWER_CLIP_TITLE "Type Clipboard as Keystrokes"
+    IDS_VIEWER_REMOVED "Saved passwords were removed from Credential Manager."
+    IDS_VIEWER_NO_PASSWORD "No saved password was found for this connection."
+    IDS_VIEWER_VM_UNSUPPORTED "The server does not support the xvp VM power extension."
+    IDS_VIEWER_VM_TITLE "UltraVNC Viewer - VM Power"
+    IDS_VIEWER_VM_OFF "Do you want to shut down the remote virtual machine?"
+    IDS_VIEWER_VM_REBOOT "Do you want to reboot the remote virtual machine?"
+    IDS_VIEWER_VM_RESET "Do you want to reset the remote virtual machine?"
+    IDS_VIEWER_UPGRADE "The server should be upgraded."
+END
+
+STRINGTABLE
+BEGIN
     IDS_TAB_ENCODERS        "Encoders"
     IDS_TAB_INPUT           "Input"
     IDS_TAB_DISPLAY         "Display"
