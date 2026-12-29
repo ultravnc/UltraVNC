@@ -276,6 +276,7 @@ BEGIN
     LTEXT           "Порт RFB",IDC_STATIC,160,17,36,8
     EDITTEXT        IDC_PORTRFB,219,16,29,12,ES_AUTOHSCROLL
     LTEXT           "Порт HTTP",IDC_STATIC,160,31,45,8
+    LTEXT           "Веб-порт",IDC_STATIC_HTTPPORT,193,30,38,10
     EDITTEXT        IDC_PORTHTTP,219,30,29,12,ES_AUTOHSCROLL
     CONTROL         "Включить UltraVNC JavaViewer",IDC_CONNECT_HTTP,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,25,30,111,10
     CONTROL         "Ничего не делать",IDC_LOCKSETTING_NOTHING,"Button",BS_AUTORADIOBUTTON | WS_GROUP,20,82,48,11
@@ -299,6 +300,8 @@ BEGIN
     LTEXT           "Действие",IDC_STATIC,98,188,43,10
     LTEXT           "При отключении последнего viewer",IDC_STATIC,15,71,150,8
     LTEXT           "При нескольких viewer",IDC_STATIC,15,100,100,8
+    CONTROL         "TLS",IDC_TLS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,141,28,42,10
+    EDITTEXT        IDC_PORTHTTPS,252,30,29,12,ES_AUTOHSCROLL
 END
 
 IDD_EDIT_IP_ACESS_CONTROL DIALOGEX 0, 0, 227, 147
@@ -472,6 +475,80 @@ BEGIN
     PUSHBUTTON      "Остановить службу",IDC_STOP_SERVICE,17,70,84,14
     LTEXT           "Статично",IDC_SERVICE_STATUS,17,100,217,31
 END
+
+IDD_FORM_TLS DIALOGEX 0, 0, 361, 206
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 11, "MS Shell Dlg", 400, 0, 0x0
+BEGIN
+    GROUPBOX        "VeNCrypt TLS (встроенное шифрование VNC)",IDC_STATIC_VeNCrypt,6,3,349,125
+    CONTROL         "Включить VeNCrypt TLS",IDC_VENCRYPT_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,13,13,141,10
+    CONTROL         "Шифрованный сеанс RA2 (5/129)",IDC_ENABLE_RA2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,198,9,125,10
+    CONTROL         "Только рукопожатие RA2ne (6/130)",IDC_ENABLE_RA2NE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,198,21,130,10
+    CONTROL         "Разрешить метод пароля X509-Plain",IDC_VENCRYPT_ALLOW_PLAIN,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,99,143,10
+    LTEXT           "Отпечаток сертификата:",IDC_STATIC_THUMB,13,37,80,8
+    EDITTEXT        IDC_VENCRYPT_THUMBPRINT,95,35,137,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "Выбрать...",IDC_VENCRYPT_CERT_SELECT,239,35,40,12
+    PUSHBUTTON      "Новый самоподписанный",IDC_VENCRYPT_CERT_GEN,288,35,56,12
+    LTEXT           "DLL проверки токена:",IDC_STATIC_TOKEN,15,53,80,10
+    EDITTEXT        IDC_VENCRYPT_DLLPATH,95,51,137,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "Обзор...",IDC_VENCRYPT_DLL_BROWSE,239,51,40,12
+    PUSHBUTTON      "Управление пользователями...",IDC_VENCRYPT_MANAGE,288,51,55,12
+    GROUPBOX        "",IDC_STATIC,10,66,345,60
+    LTEXT           "Разрешённые подтипы VeNCrypt",IDC_STATIC_SUBTYPES,16,66,160,8
+    CONTROL         "X509-Vnc (261)",IDC_VENCRYPT_SUBTYPE_261,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,75,82,10
+    CONTROL         "X509-Plain (262)",IDC_VENCRYPT_SUBTYPE_262,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,87,82,10
+    CONTROL         "X509-SASL (263)",IDC_VENCRYPT_SUBTYPE_263,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,99,82,10
+    CONTROL         "Требовать SCRAM-SHA-256-PLUS",IDC_VENCRYPT_REQUIRE_PLUS,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,75,145,10
+    CONTROL         "Разрешить устаревшую аутентификацию",IDC_VENCRYPT_ALLOW_LEGACY,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,87,145,10
+    CONTROL         "TokenTLS (300)",IDC_VENCRYPT_SUBTYPE_300,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,101,75,82,10
+    CONTROL         "X509-MSLogonIII (301)",IDC_VENCRYPT_SUBTYPE_301,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,101,87,90,10
+    LTEXT           "Биты самоподписанного ключа:",IDC_STATIC,197,113,75,8
+    COMBOBOX        IDC_VENCRYPT_KEYBITS,282,111,62,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Веб-клиент (noVNC) HTTPS / TLS",IDC_NOVNC,6,131,349,50
+    LTEXT           "Порт HTTPS:",IDC_HTTPSPORT,13,145,45,8
+    EDITTEXT        IDC_TLS_NOVNC_PORT,60,143,40,12,ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "(включите TLS на вкладке «Подключение»)",IDC_TLSINFO,106,145,180,8
+    LTEXT           "Отпечаток сертификата:",IDC_CERTTHUMBPRINT,13,164,80,8
+    EDITTEXT        IDC_TLS_THUMBPRINT,95,162,137,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "Выбрать...",IDC_TLS_CERT_SELECT,239,162,40,12
+    PUSHBUTTON      "Новый самоподписанный",IDC_TLS_CERT_GEN,288,162,56,12
+    LTEXT           "Пустой отпечаток = автоматически создать самоподписанный сертификат.",IDC_TLSINFO1,171,185,184,18
+    LTEXT           "Изменение порта/сертификата TLS требует перезапуска сервера.",IDC_TLSINFO2,13,185,151,19
+END
+
+IDD_SELECT_CERT DIALOGEX 0, 0, 280, 160
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Выбор сертификата"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "Выберите сертификат для TLS-подключений:",IDC_STATIC,7,7,266,8
+    LISTBOX         IDC_SELECT_CERT_LIST,7,18,266,110,LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK",IDOK,123,138,50,14
+    PUSHBUTTON      "ОТМЕНА",IDCANCEL,180,138,50,14
+END
+
+IDD_DIALOG2 DIALOGEX 0, 0, 695, 326
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Диалог"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    DEFPUSHBUTTON   "OK",IDOK,199,305,50,14
+    PUSHBUTTON      "ОТМЕНА",IDCANCEL,638,305,50,14
+    GROUPBOX        "Веб-клиент (noVNC) HTTPS / TLS",IDC_NOVNC,10,3,491,101
+    LTEXT           "Порт HTTPS:",IDC_HTTPSPORT,19,22,65,11
+    EDITTEXT        IDC_TLS_NOVNC_PORT,86,20,57,17,ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "(включите TLS на вкладке «Подключение»)",IDC_TLSINFO,151,22,257,11
+    LTEXT           "Отпечаток сертификата:",IDC_CERTTHUMBPRINT,19,48,114,11
+    EDITTEXT        IDC_TLS_THUMBPRINT,136,46,196,17,ES_AUTOHSCROLL
+    PUSHBUTTON      "Выбрать...",IDC_TLS_CERT_SELECT,342,46,57,17
+    PUSHBUTTON      "Новый самоподписанный",IDC_TLS_CERT_GEN,411,46,80,17
+    LTEXT           "Пустой отпечаток = автоматически создать самоподписанный сертификат.",IDC_TLSINFO1,19,69,429,11
+    LTEXT           "Изменение порта/сертификата требует перезапуска сервера.",IDC_TLSINFO2,19,86,429,11
+END
+
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1071,6 +1148,8 @@ BEGIN
     IDS_LDAPAUTHNT4_DLL_NOT_FOUND "ldapauthnt4.dll not found"
     IDS_LDAPAUTH9X_DLL_NOT_FOUND "ldapauth9x.dll not found"
     IDS_KILL_VIEWERS_QUESTION "Отключить всех подключённых viewer?"
+    IDS_TRAY_RESTART_SERVER "Перезапустить UltraVNC Server"
+    IDS_TRAY_SHUTDOWN_SERVER "Завершить UltraVNC Server"
     IDS_RESTART_SERVER_QUESTION "Перезапустить UltraVNC Server?"
     IDS_CLOSE_SERVER_QUESTION "Закрыть UltraVNC Server?"
     IDS_REBOOT_SYSTEM_QUESTION "Перезагрузить систему?"

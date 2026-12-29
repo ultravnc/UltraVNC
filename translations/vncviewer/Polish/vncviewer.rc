@@ -332,7 +332,7 @@ BEGIN
     EDITTEXT        IDC_SERVINFO_EDIT,7,7,210,134,ES_MULTILINE | ES_AUTOHSCROLL | ES_READONLY
 END
 
-IDD_AUTH_DIALOG DIALOGEX 101, 66, 214, 66
+IDD_AUTH_DIALOG DIALOGEX 101, 66, 214, 80
 STYLE DS_SETFONT | DS_MODALFRAME | DS_SETFOREGROUND | DS_3DLOOK | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_TOPMOST
 CAPTION "UltraVNC Viewer - Użytkownik"
@@ -340,14 +340,15 @@ FONT 11, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     EDITTEXT        IDD_USER_NAME,90,7,117,14,ES_AUTOHSCROLL
     EDITTEXT        IDC_PASSWD_EDIT,90,25,117,14,ES_PASSWORD | ES_AUTOHSCROLL
-    DEFPUSHBUTTON   "Połącz",IDOK,89,45,50,14
-    PUSHBUTTON      "Anuluj",IDCANCEL,157,45,50,14
+    CONTROL         "Zapisz hasło",IDC_SAVE_PASSWORD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,89,43,118,10
+    DEFPUSHBUTTON   "Połącz",IDOK,89,58,50,14
+    PUSHBUTTON      "Anuluj",IDCANCEL,157,58,50,14
     LTEXT           "Użytkownik",IDC_STATIC,46,10,43,8
     LTEXT           "Hasło",IDC_STATIC,46,28,43,8
     CONTROL         IDB_VNC64,IDC_STATIC,"Static",SS_BITMAP | SS_CENTERIMAGE,7,7,32,32
 END
 
-IDD_AUTH_DIALOG2 DIALOGEX 101, 66, 214, 127
+IDD_AUTH_DIALOG2 DIALOGEX 101, 66, 214, 140
 STYLE DS_SETFONT | DS_MODALFRAME | DS_SETFOREGROUND | DS_3DLOOK | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_TOPMOST
 CAPTION "UltraVNC Viewer - Użytkownik - Połączenie nieszyfrowane"
@@ -356,8 +357,9 @@ BEGIN
     LTEXT           "Przesyłanie hasła wymaga wtyczki DSMPlugin.\r\nZaktualizuj zdalny UltraVNC Server do v1.0.2+, aby włączyć szyfrowanie.",IDC_STATIC,8,6,196,44
     EDITTEXT        IDD_USER_NAME,89,64,118,14,ES_AUTOHSCROLL
     EDITTEXT        IDC_PASSWD_EDIT,89,80,118,14,ES_PASSWORD | ES_AUTOHSCROLL
-    DEFPUSHBUTTON   "Połącz",IDOK,89,106,50,14
-    PUSHBUTTON      "Anuluj",IDCANCEL,157,106,50,14
+    CONTROL         "Zapisz hasło",IDC_SAVE_PASSWORD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,89,99,118,10
+    DEFPUSHBUTTON   "Połącz",IDOK,89,116,50,14
+    PUSHBUTTON      "Anuluj",IDCANCEL,157,116,50,14
     LTEXT           "Użytkownik",IDC_STATIC,46,67,43,8
     LTEXT           "Hasło",IDC_STATIC,46,83,42,8
     CONTROL         IDB_VNC64,IDC_STATIC,"Static",SS_BITMAP | SS_CENTERIMAGE | SS_REALSIZEIMAGE,7,64,32,32
@@ -496,15 +498,16 @@ BEGIN
     LTEXT           "Strona WWW:",IDC_STATIC,7,64,45,8
 END
 
-IDD_AUTH_DIALOG3 DIALOGEX 101, 66, 214, 66
+IDD_AUTH_DIALOG3 DIALOGEX 101, 66, 214, 80
 STYLE DS_SETFONT | DS_MODALFRAME | DS_SETFOREGROUND | DS_3DLOOK | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_TOPMOST
 CAPTION "UltraVNC Viewer - Użytkownik"
 FONT 11, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     EDITTEXT        IDC_PASSWD_EDIT,89,16,118,14,ES_PASSWORD | ES_AUTOHSCROLL
-    DEFPUSHBUTTON   "Połącz",IDOK,89,45,50,14
-    PUSHBUTTON      "Anuluj",IDCANCEL,157,45,50,14
+    CONTROL         "Zapisz hasło",IDC_SAVE_PASSWORD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,89,36,118,10
+    DEFPUSHBUTTON   "Połącz",IDOK,89,58,50,14
+    PUSHBUTTON      "Anuluj",IDCANCEL,157,58,50,14
     LTEXT           "Hasło",-1,46,19,43,8
     CONTROL         IDB_VNC64,-1,"Static",SS_BITMAP | SS_CENTERIMAGE,7,7,32,32
 END
@@ -674,11 +677,13 @@ BEGIN
     CONTROL         "Akceptuj automatycznie (tryb nasłuchu)",IDC_AUTOACCEPT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,4,65,262,10
     CONTROL         "Ignoruj ostrzeżenie o szyfrowaniu (nasłuch)",IDC_AUTOACCEPTNOWARN,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,4,75,262,10
-    CONTROL         "Ukryj menu",IDC_HIDEMENU,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,4,85,262,10
+    CONTROL         "Ukryj menu",IDC_HIDEMENU,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,4,85,120,10
+    CONTROL         "Preferuj uwierzytelnianie hasłem VNC",IDC_PREFER_VNCAUTH,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,131,85,135,10
     EDITTEXT        IDC_EDITCUSTOMMESSAGE,4,116,262,25,ES_MULTILINE
     LTEXT           "Powiadomienie przy połączeniu",IDC_STATIC,4,108,262,8
     CONTROL         "Serwery wymagające hasła",IDC_ONLYPASSWORD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,135,35,131,10
-    CONTROL         "Użyj IPv6",IDC_IPV6,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,4,95,262,10
+    CONTROL         "Użyj IPv6",IDC_IPV6,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,4,95,120,10
+    CONTROL         "Użyj TLS (VeNCrypt)",IDC_USE_VENCRYPT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,131,95,135,10
 END
 
 IDD_KEYBOARDMOUSE DIALOGEX 0, 0, 270, 145
@@ -1321,6 +1326,7 @@ BEGIN
     IDS_H3                  "Transfer odrzucony: wyłączony, nieznany użytkownik lub niezgodna wersja"
     IDS_H4                  "Połączono..."
     IDS_H5                  "Transfer przerwany przez użytkownika"
+    IDS_FT_BATCH_RESULT "Ukończono: %d, błędów: %d, pominięto: %d"
     IDS_H6                  "Transfer zakończony"
     IDS_H7                  "Transfer przerwany przez użytkownika"
     IDS_H8                  "> Przeglądanie katalogu lokalnego. Czekaj..."
@@ -1571,6 +1577,14 @@ BEGIN
     IDS_TLS9                "Nieoczekiwany wynik DecryptMessage"
     IDS_TLS10               "Błąd ApplyControlToken"
     IDS_TLS11               "Błąd CertGetCertificateChain"
+    IDS_CERT_INVALID        "Nieprawidłowy certyfikat serwera"
+    IDS_CERT_VIEW           "Wyświetl certyfikat"
+    IDS_CERT_REMEMBER       "Zaufaj temu certyfikatowi dla tego serwera"
+    IDS_CERT_CONTINUE       "Kontynuuj tylko, jeśli rozpoznajesz ten serwer i ufasz jego certyfikatowi."
+    IDS_CERT_UNTRUSTED_ROOT "Certyfikat został wydany przez niezaufany główny urząd."
+    IDS_CERT_NAME_MISMATCH  "Certyfikat nie pasuje do nazwy serwera ani adresu IP."
+    IDS_CERT_EXPIRED        "Certyfikat wygasł lub nie jest jeszcze ważny."
+    IDS_CERT_UNKNOWN_ERROR  "System Windows nie mógł zweryfikować certyfikatu serwera."
     IDS_N1                  "Brak elementów na liście"
     IDS_N2                  "Nie wybrano serwera VNC"
     IDS_N3                  "Urządzenie wielodotykowe (multitouch) TCVNC"
@@ -1596,6 +1610,72 @@ BEGIN
     IDS_TAB_CONF            "Konfiguracja"
     IDS_L95                 "Pokaż opcje"
     IDS_L96                 "Ukryj opcje"
+    IDS_VIEWER_PRODUCT_NAME "UltraVNC Viewer"
+    IDS_VIEWER_KEY_WARNING "Używanie hasła VNC jako klucza szyfrowania jest niebezpieczne."
+    IDS_VIEWER_KEY_RISK "Twoje hasło może zostać przejęte."
+    IDS_VIEWER_ENCRYPTION_READY "Szyfrowanie zainicjowane."
+    IDS_UPLOAD_ERROR "Błąd wysyłania"
+    IDS_UPLOAD_STATUS "Stan wysyłania"
+    IDS_UPLOAD_COMPLETE "Wysyłanie zakończone"
+    IDS_UPLOAD_LOCAL "Ścieżka lokalna jest pusta."
+    IDS_UPLOAD_REMOTE "Ścieżka zdalna jest pusta."
+    IDS_UPLOAD_MISSING "Nie znaleziono pliku lokalnego:\n%s"
+    IDS_UPLOAD_DENIED "Serwer nie przyznał uprawnień do transferu plików.\nLimit czasu: 10 sekund."
+    IDS_UPLOAD_ABORT "Wysyłanie zostało anulowane."
+    IDS_UPLOAD_FAILED "Wysyłanie nie powiodło się."
+    IDS_UPLOAD_SUCCESS "Wysyłanie zakończone.\n\nLokalnie: %s\nZdalnie: %s"
+    IDS_VIEWER_UNZIPPED "Folder rozpakowany."
+    IDS_VIEWER_UNZIPPING "Rozpakowywanie folderów. Proszę czekać..."
+    IDS_VIEWER_SECURE_FAILED "Uwierzytelnianie SecureVNC nie powiodło się. Interfejs wtyczki jest niedostępny."
+    IDS_VIEWER_CLIP_LIMIT "Schowek zawiera więcej niż 4096 znaków. Nic nie wpisano."
+    IDS_VIEWER_CLIP_TITLE "Wpisz schowek jako naciśnięcia klawiszy"
+    IDS_VIEWER_REMOVED "Zapisane hasła zostały usunięte z Menedżera poświadczeń."
+    IDS_VIEWER_NO_PASSWORD "Nie znaleziono zapisanego hasła dla tego połączenia."
+    IDS_VIEWER_VM_UNSUPPORTED "Serwer nie obsługuje rozszerzenia zasilania VM xvp."
+    IDS_VIEWER_VM_TITLE "UltraVNC Viewer - Zasilanie VM"
+    IDS_VIEWER_VM_OFF "Czy chcesz wyłączyć zdalną maszynę wirtualną?"
+    IDS_VIEWER_VM_REBOOT "Czy chcesz ponownie uruchomić zdalną maszynę wirtualną?"
+    IDS_VIEWER_VM_RESET "Czy chcesz zresetować zdalną maszynę wirtualną?"
+    IDS_VIEWER_UPGRADE "Serwer powinien zostać zaktualizowany."
+    IDS_VIEWER_SYSMENU_TAKE_SNAPSHOT "Zrób zrzut  \tCtrl+Alt+Shift+S"
+    IDS_VIEWER_SYSMENU_ENABLE_AUTOMATIC_SYNCHRONIZATION "Włącz automatyczną synchronizację"
+    IDS_VIEWER_SYSMENU_TEXT_UNICODE "Tekst (Unicode)"
+    IDS_VIEWER_SYSMENU_RICH_TEXT_RTF "Tekst sformatowany (RTF)"
+    IDS_VIEWER_SYSMENU_HTML "HTML"
+    IDS_VIEWER_SYSMENU_IMAGE_SEND_OR_REQUEST_ONLY "Obraz (tylko wysyłanie lub żądanie)"
+    IDS_VIEWER_SYSMENU_AUTOMATICALLY_SYNCHRONIZED_FORMATS "Automatycznie synchronizowane formaty"
+    IDS_VIEWER_SYSMENU_SEND_ALL_FORMATS_NOW "Wyślij wszystkie formaty teraz..."
+    IDS_VIEWER_SYSMENU_REQUEST_ALL_FORMATS_NOW "Żądaj wszystkich formatów teraz..."
+    IDS_VIEWER_SYSMENU_CLIPBOARD "Schowek"
+    IDS_VIEWER_SYSMENU_FULL_SCREEN "Pełny ekran"
+    IDS_VIEWER_SYSMENU_AUTO_SCALING "Skalowanie automatyczne"
+    IDS_VIEWER_SYSMENU_HALF_SCREEN "Połowa ekranu"
+    IDS_VIEWER_SYSMENU_FUZZY_SCREEN "Rozmyty ekran"
+    IDS_VIEWER_SYSMENU_NORMAL_SCREEN "Ekran normalny"
+    IDS_VIEWER_SYSMENU_MAX_COLORS "Maks. kolorów"
+    IDS_VIEWER_SYSMENU_256_COLORS "256 kolorów"
+    IDS_VIEWER_SYSMENU_DISPLAY "Ekran"
+    IDS_VIEWER_SYSMENU_KEYBOARD "Klawiatura"
+    IDS_VIEWER_SYSMENU_TYPE_CLIPBOARD_AS_KEYSTROKES "Wpisz schowek jako klawisze\tCtrl+Alt+Shift+V"
+    IDS_VIEWER_SYSMENU_SHUTDOWN_VM "Wyłącz VM"
+    IDS_VIEWER_SYSMENU_REBOOT_VM "Uruchom ponownie VM"
+    IDS_VIEWER_SYSMENU_RESET_VM "Zresetuj VM"
+    IDS_VIEWER_SYSMENU_VM_POWER_XVP "Zasilanie VM (xvp)"
+    IDS_VIEWER_SYSMENU_OPTIONS "Opcje"
+    IDS_VIEWER_SYSMENU_ABOUT "Informacje"
+    IDS_VIEWER_SYSMENU_REQUEST_REFRESH "Żądaj odświeżenia"
+    IDS_VIEWER_SYSMENU_NEW_CONNECTION "Nowe połączenie"
+    IDS_VIEWER_SYSMENU_SAVE_AS "Zapisz jako"
+    IDS_VIEWER_SYSMENU_CLEAR_SAVED_PASSWORD "Wyczyść zapisane hasło"
+    IDS_VIEWER_SYSMENU_CLOSE_DAEMON "Zamknij demona"
+    IDS_DROP_DENIED "Sprawdź uprawnienia: tryb tylko do podglądu, schowek i transfer plików."
+    IDS_PASTE_ENABLE "Ctrl+V wysyła pliki bezpośrednio (ta sesja)"
+    IDS_PASTE_NOW "Wklej pliki do zdalnego folderu..."
+    IDS_PASTE_INVALID "Najpierw skopiuj pliki lub foldery z jednego folderu lokalnego. Wytnij, linki i nieobsługiwane ścieżki nie mogą być wklejone."
+    IDS_PASTE_CHOOSE "Wybierz folder zdalny, a następnie kliknij Wyślij."
+    IDS_PASTE_READY "Sprawdź wybrane elementy i folder zdalny, a następnie kliknij Wyślij."
+    IDS_PASTE_BUSY "Najpierw zakończ bieżący transfer lub czat."
+    IDS_QUICK_DETAILS "Wysyłanie plików (kliknij, aby zobaczyć szczegóły lub anulować)"
     IDS_L97                 "Komputer:"
     IDS_L98                 "ID:"
     IDS_L99                 "Port:"

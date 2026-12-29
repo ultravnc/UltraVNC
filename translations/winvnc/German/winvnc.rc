@@ -694,6 +694,8 @@ BEGIN
     IDS_LDAPAUTHNT4_DLL_NOT_FOUND   "ldapauthnt4.dll nicht gefunden" 
     IDS_LDAPAUTH9X_DLL_NOT_FOUND    "ldapauth9x.dll nicht gefunden" 
     IDS_KILL_VIEWERS_QUESTION       "Möchten Sie alle verbundenen Viewer trennen?" 
+    IDS_TRAY_RESTART_SERVER "UltraVNC Server neu starten"
+    IDS_TRAY_SHUTDOWN_SERVER "UltraVNC Server herunterfahren"
     IDS_RESTART_SERVER_QUESTION     "Möchten Sie den UltraVNC Server neu starten?" 
     IDS_CLOSE_SERVER_QUESTION       "Möchten Sie den UltraVNC Server schließen?" 
     IDS_REBOOT_SYSTEM_QUESTION      "Möchten Sie das System neu starten?" 
@@ -840,6 +842,7 @@ BEGIN
     LTEXT           "RFB-Port",IDC_STATIC,160,17,36,8
     EDITTEXT        IDC_PORTRFB,219,16,29,12,ES_AUTOHSCROLL
     LTEXT           "HTTP-Port",IDC_STATIC,160,31,38,8
+    LTEXT           "Web-Port",IDC_STATIC_HTTPPORT,193,30,38,10
     EDITTEXT        IDC_PORTHTTP,219,30,29,12,ES_AUTOHSCROLL
     CONTROL         "UltraVNC JavaViewer aktivieren",IDC_CONNECT_HTTP,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,25,30,111,10
     CONTROL         "Nichts tun",IDC_LOCKSETTING_NOTHING,"Button",BS_AUTORADIOBUTTON | WS_GROUP,20,82,48,11
@@ -863,6 +866,8 @@ BEGIN
     LTEXT           "Aktion",IDC_STATIC,98,188,43,10
     LTEXT           "Bei letzter Viewer-Trennung",IDC_STATIC,15,71,104,8
     LTEXT           "Bei mehreren Viewer-Verbindungen",IDC_STATIC,15,100,123,8
+    CONTROL         "TLS",IDC_TLS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,141,28,42,10
+    EDITTEXT        IDC_PORTHTTPS,252,30,29,12,ES_AUTOHSCROLL
 END
 
 IDD_EDIT_IP_ACESS_CONTROL DIALOGEX 0, 0, 227, 147
@@ -971,6 +976,7 @@ BEGIN
     CONTROL         "Benutzeridentität (nur für Dienst)",IDC_FTUSERIMPERSONATION_CHECK,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,23,79,133,10
     GROUPBOX        "Dateiübertragung",IDC_STATIC,7,56,344,41
+    CONTROL         "Cursorform erzwingen",IDC_FORCE_SHAPE,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,14,52,158,10
 END
 
 IDD_ADMINPASSWORD DIALOGEX 0, 0, 256, 52
@@ -1035,6 +1041,80 @@ BEGIN
     PUSHBUTTON      "Dienst stoppen",IDC_STOP_SERVICE,17,70,84,14
     LTEXT           "Static",IDC_SERVICE_STATUS,17,100,217,31
 END
+
+IDD_FORM_TLS DIALOGEX 0, 0, 361, 206
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 11, "MS Shell Dlg", 400, 0, 0x0
+BEGIN
+    GROUPBOX        "VeNCrypt TLS (nativ verschlüsseltes VNC)",IDC_STATIC_VeNCrypt,6,3,349,125
+    CONTROL         "VeNCrypt TLS aktivieren",IDC_VENCRYPT_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,13,13,141,10
+    CONTROL         "RA2-verschlüsselte Sitzung (5/129)",IDC_ENABLE_RA2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,198,9,125,10
+    CONTROL         "Nur RA2ne-Handshake (6/130)",IDC_ENABLE_RA2NE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,198,21,130,10
+    CONTROL         "X509-Plain-Kennwortmethode erlauben",IDC_VENCRYPT_ALLOW_PLAIN,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,99,143,10
+    LTEXT           "Zertifikat-Fingerabdruck:",IDC_STATIC_THUMB,13,37,80,8
+    EDITTEXT        IDC_VENCRYPT_THUMBPRINT,95,35,137,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "Auswählen...",IDC_VENCRYPT_CERT_SELECT,239,35,40,12
+    PUSHBUTTON      "Neu selbstsigniert",IDC_VENCRYPT_CERT_GEN,288,35,56,12
+    LTEXT           "Token-Validator-DLL:",IDC_STATIC_TOKEN,15,53,80,10
+    EDITTEXT        IDC_VENCRYPT_DLLPATH,95,51,137,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "Durchsuchen...",IDC_VENCRYPT_DLL_BROWSE,239,51,40,12
+    PUSHBUTTON      "Benutzer verwalten...",IDC_VENCRYPT_MANAGE,288,51,55,12
+    GROUPBOX        "",IDC_STATIC,10,66,345,60
+    LTEXT           "Erlaubte VeNCrypt-Untertypen",IDC_STATIC_SUBTYPES,16,66,160,8
+    CONTROL         "X509-Vnc (261)",IDC_VENCRYPT_SUBTYPE_261,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,75,82,10
+    CONTROL         "X509-Plain (262)",IDC_VENCRYPT_SUBTYPE_262,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,87,82,10
+    CONTROL         "X509-SASL (263)",IDC_VENCRYPT_SUBTYPE_263,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,11,99,82,10
+    CONTROL         "SCRAM-SHA-256-PLUS erfordern",IDC_VENCRYPT_REQUIRE_PLUS,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,75,145,10
+    CONTROL         "Legacy-Authentifizierung erlauben",IDC_VENCRYPT_ALLOW_LEGACY,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,197,87,145,10
+    CONTROL         "TokenTLS (300)",IDC_VENCRYPT_SUBTYPE_300,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,101,75,82,10
+    CONTROL         "X509-MSLogonIII (301)",IDC_VENCRYPT_SUBTYPE_301,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,101,87,90,10
+    LTEXT           "Selbstsignierte Schlüsselbits:",IDC_STATIC,197,113,75,8
+    COMBOBOX        IDC_VENCRYPT_KEYBITS,282,111,62,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Webclient (noVNC) HTTPS / TLS",IDC_NOVNC,6,131,349,50
+    LTEXT           "HTTPS-Port:",IDC_HTTPSPORT,13,145,45,8
+    EDITTEXT        IDC_TLS_NOVNC_PORT,60,143,40,12,ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "(TLS auf der Registerkarte Verbindung aktivieren)",IDC_TLSINFO,106,145,180,8
+    LTEXT           "Zertifikat-Fingerabdruck:",IDC_CERTTHUMBPRINT,13,164,80,8
+    EDITTEXT        IDC_TLS_THUMBPRINT,95,162,137,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "Auswählen...",IDC_TLS_CERT_SELECT,239,162,40,12
+    PUSHBUTTON      "Neu selbstsigniert",IDC_TLS_CERT_GEN,288,162,56,12
+    LTEXT           "Leerer Fingerabdruck = selbstsigniertes Zertifikat automatisch erzeugen.",IDC_TLSINFO1,171,185,184,18
+    LTEXT           "Änderungen an TLS-Port/Zertifikat erfordern einen Serverneustart.",IDC_TLSINFO2,13,185,151,19
+END
+
+IDD_SELECT_CERT DIALOGEX 0, 0, 280, 160
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Zertifikat auswählen"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "Wählen Sie das Zertifikat für TLS-Verbindungen:",IDC_STATIC,7,7,266,8
+    LISTBOX         IDC_SELECT_CERT_LIST,7,18,266,110,LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK",IDOK,123,138,50,14
+    PUSHBUTTON      "Abbrechen",IDCANCEL,180,138,50,14
+END
+
+IDD_DIALOG2 DIALOGEX 0, 0, 695, 326
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Dialog"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    DEFPUSHBUTTON   "OK",IDOK,199,305,50,14
+    PUSHBUTTON      "Abbrechen",IDCANCEL,638,305,50,14
+    GROUPBOX        "Webclient (noVNC) HTTPS / TLS",IDC_NOVNC,10,3,491,101
+    LTEXT           "HTTPS-Port:",IDC_HTTPSPORT,19,22,65,11
+    EDITTEXT        IDC_TLS_NOVNC_PORT,86,20,57,17,ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "(TLS auf der Registerkarte Verbindung aktivieren)",IDC_TLSINFO,151,22,257,11
+    LTEXT           "Zertifikat-Fingerabdruck:",IDC_CERTTHUMBPRINT,19,48,114,11
+    EDITTEXT        IDC_TLS_THUMBPRINT,136,46,196,17,ES_AUTOHSCROLL
+    PUSHBUTTON      "Auswählen...",IDC_TLS_CERT_SELECT,342,46,57,17
+    PUSHBUTTON      "Neu selbstsigniert",IDC_TLS_CERT_GEN,411,46,80,17
+    LTEXT           "Leerer Fingerabdruck = selbstsigniertes Zertifikat automatisch erzeugen.",IDC_TLSINFO1,19,69,429,11
+    LTEXT           "Änderungen an Port/Zertifikat erfordern einen Serverneustart.",IDC_TLSINFO2,19,86,429,11
+END
+
 
 
 /////////////////////////////////////////////////////////////////////////////
