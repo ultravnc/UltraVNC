@@ -271,6 +271,17 @@ public:
 	wchar_t pasteDirectory[MAX_PATH] = {};
 	bool pasteTargetPending = false;
 	void ResetPasteSession();
+	HWND quickPanel = nullptr;
+	DWORD quickStart = 0;
+	bool waitingForTarget = false;
+	std::atomic<int> quickFile{0};
+	std::atomic<bool> quickActive{false};
+	std::atomic<bool> quickRefresh{false};
+	DWORD quickRefreshStart = 0;
+	void BeginQuickTransfer();
+	void ShowQuickDetails();
+	void CloseQuickPanel();
+	void UpdateQuickPanel();
 	bool CanPasteDirectly(HWND dialog);
 	void PreparePaste(HWND dialog);
 };

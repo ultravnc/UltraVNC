@@ -1660,6 +1660,7 @@ BEGIN
     IDS_PASTE_CHOOSE "請選擇遠端資料夾，再按「傳送」。"
     IDS_PASTE_READY "請核對選取的項目和遠端資料夾，再按「傳送」。"
     IDS_PASTE_BUSY "請先關閉傳檔或聊天視窗。"
+    IDS_QUICK_DETAILS "檔案傳送中（點此查看詳情或取消）"
     IDS_L97                 "主機位址"
     IDS_L98                 "連線 ID"
     IDS_L99                 "中繼器位址"

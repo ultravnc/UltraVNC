@@ -454,9 +454,32 @@ void FileTransfer::TimerCallback(FileTransfer* ft)
 //
 //
 //
+namespace {
+constexpr UINT QuickDetails = WM_APP + 40;
+constexpr UINT QuickDone = WM_APP + 41;
+constexpr UINT_PTR QuickTick = 447;
+LRESULT CALLBACK QuickPanelProc(HWND panel, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR dialog)
+{
+	if (msg == WM_LBUTTONUP || msg == WM_CLOSE) {
+		PostMessage(reinterpret_cast<HWND>(dialog), QuickDetails, 0, 0);
+		return 0;
+	}
+	if (msg == WM_NCDESTROY) RemoveWindowSubclass(panel, QuickPanelProc, id);
+	return DefSubclassProc(panel, msg, wp, lp);
+}
+}
+
 void FileTransfer::ShowFileTransferWindow(bool fVisible)
 {
 //	vnclog.Print(0, _T("ShowFileTransferWindow\n"));
+	if (fVisible && quickActive.load()) {
+		if (GetWindowThreadProcessId(hWnd, nullptr) != GetCurrentThreadId()) {
+			PostMessage(hWnd, QuickDetails, 0, 0);
+			return;
+		}
+		directPaste = {};
+		CloseQuickPanel();
+	}
 	bool bChanged = false;
 	if (m_fVisible != fVisible) {
 		bChanged = true;
@@ -604,6 +627,7 @@ void FileTransfer::ProcessOneFileTransferMsg()
 		// Server signals the folder cannot be read (permission denied, media error, etc.)
 		// Old servers never send this value; old viewers treat it as end-of-dir (graceful degradation).
 		case rfbADirInaccessible:
+			if (quickActive.load()) PostMessage(hWnd, QuickDetails, 0, 0);
 			if (m_fDirectoryReceptionRunning)
 			{
 				FinishDirectoryReception();
@@ -636,10 +660,16 @@ void FileTransfer::ProcessOneFileTransferMsg()
 		default: // End-of-directory marker (contentParam==0) or unknown
 			if (m_fDirectoryReceptionRunning)
 			{
-				const bool resolved = pasteTargetPending && baseParam == 0;
+				const bool pending = pasteTargetPending;
+				const bool complete = baseParam == 0 && ft.length == 0;
 				FinishDirectoryReception();
 				m_fFileCommandPending = false;
-				if (resolved && pasteDirectory[0]) PostMessage(hWnd, WM_APP + 3, 0, 0);
+				if (pending && complete && pasteDirectory[0])
+					PostMessage(hWnd, WM_APP + 3, 0, 0);
+				else if (quickRefresh.exchange(false))
+					PostMessage(hWnd, complete ? QuickDone : QuickDetails, 0, 0);
+				else if (pending && quickActive.load())
+					PostMessage(hWnd, QuickDetails, 0, 0);
 			}
 			break;
 
@@ -844,6 +874,7 @@ bool FileTransfer::TestPermission(long lSize, int nVersion)
 	if (lSize == -1)
 	{
 		m_fFTAllowed = false;
+		if (quickActive.load()) PostMessage(hWnd, QuickDetails, 0, 0);
 		HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
 		SendDlgItemMessage(hWnd, IDC_REMOTE_DRIVECB, LB_RESETCONTENT, 0, 0L);
 		FTListViewClear(hWndRemoteList);
@@ -1074,6 +1105,15 @@ bool FileTransfer::OfferNextFile()
 			return true;
 		}
 		
+		// A completed upload still needs the server's directory reply. Do not
+		// close the transfer session with a listing outstanding.
+		if (quickActive.load() && !m_fAbort && m_batchCompleted == m_nFilesToTransfer && !m_batchSkipped) {
+			KillFTTimer();
+			quickRefresh = true;
+			FTListViewClear(hWndRemoteList);
+			RequestRemoteDirectoryContent(hWnd, L"");
+			return true;
+		}
 		// Normal interactive mode continues...
 		// Refresh the remote list so new files are displayed and highlighted
 		FTListViewClear(hWndRemoteList);
@@ -2579,7 +2619,7 @@ void FileTransfer::SetTotalSize(HWND hWnd, DWORD dwTotalSize)
 {
 //	vnclog.Print(0, _T("SetTotalSize\n"));	
 	SendDlgItemMessage(hWnd, IDC_PROGRESS, PBM_SETPOS, (WPARAM)0, (LPARAM)0L);
-	SendDlgItemMessage(hWnd, IDC_PROGRESS, PBM_SETRANGE, (WPARAM)0, MAKELPARAM(0, m_nBlockSize));
+	SendDlgItemMessage(hWnd, IDC_PROGRESS, PBM_SETRANGE32, 0, m_nBlockSize);
 }
 
 //
@@ -2619,6 +2659,7 @@ void FileTransfer::SetGauge(HWND hWnd, __int64 dwCount)
 void FileTransfer::SetGlobalCount()
 {
 //	vnclog.Print(0, _T("SetGlobalCount\n"));
+	quickFile = m_nFilesTransfered;
 	wchar_t szGlobal[64];
 	_snwprintf_s(szGlobal, 64, _TRUNCATE, L"File %d/%d", m_nFilesTransfered, m_nFilesToTransfer);
 	SetDlgItemTextW(hWnd, IDC_GLOBAL_STATUS, szGlobal);
@@ -5058,6 +5099,79 @@ bool FileTransfer::CanPasteDirectly(HWND dialog)
 	return expected.names.empty() && expected.current();
 }
 
+void FileTransfer::BeginQuickTransfer()
+{
+	MONITORINFO mi = { sizeof(mi) };
+	if (!GetMonitorInfo(MonitorFromWindow(m_pCC->m_hwndMain, MONITOR_DEFAULTTONEAREST), &mi)) return;
+	HDC dc = GetDC(hWnd);
+	int unit = dc ? MulDiv(8, GetDeviceCaps(dc, LOGPIXELSX), 96) : 8;
+	if (dc) ReleaseDC(hWnd, dc);
+	const int width = unit * 49;
+	quickPanel = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+		L"STATIC", L"", WS_POPUP | WS_BORDER | SS_CENTER | SS_NOTIFY,
+		mi.rcWork.right-width-unit*2, mi.rcWork.bottom-unit*11, width, unit*9,
+		m_pCC->m_hwndMain, nullptr, GetModuleHandle(nullptr), nullptr);
+	if (!quickPanel) return;
+	HWND bar = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE | WS_DISABLED,
+		unit, unit*6, width-unit*2, unit*2, quickPanel, (HMENU)1, GetModuleHandle(nullptr), nullptr);
+	if (!bar || !SetWindowSubclass(quickPanel, QuickPanelProc, 1, (DWORD_PTR)hWnd) ||
+		!SetTimer(hWnd, QuickTick, 180, nullptr)) {
+		CloseQuickPanel();
+		return;
+	}
+	SendMessage(quickPanel, WM_SETFONT, SendMessage(hWnd, WM_GETFONT, 0, 0), FALSE);
+	m_fVisible = false;
+	quickActive = true;
+	waitingForTarget = true;
+	quickFile = 0;
+	quickStart = GetTickCount();
+	quickRefreshStart = 0;
+	m_nFilesToTransfer = m_nFilesTransfered = 0;
+	UpdateQuickPanel();
+	ShowWindow(quickPanel, SW_SHOWNOACTIVATE);
+}
+
+void FileTransfer::UpdateQuickPanel()
+{
+	if (!quickPanel) return;
+	const DWORD now = GetTickCount();
+	if (quickRefresh.load() && !quickRefreshStart) quickRefreshStart = now;
+	if ((waitingForTarget && now-quickStart > 20000) ||
+		(quickRefreshStart && now-quickRefreshStart > 20000)) {
+		ShowQuickDetails();
+		return;
+	}
+	const int high = (int)SendDlgItemMessage(hWnd, IDC_PROGRESS, PBM_GETRANGE, FALSE, 0);
+	const int pos = (int)SendDlgItemMessage(hWnd, IDC_PROGRESS, PBM_GETPOS, 0, 0);
+	int percent = high > 0 ? MulDiv(pos,100,high) : 0;
+	if (percent < 0 || percent > 100) percent = 0;
+	wchar_t caption[256];
+	const auto label = FilePaste::Label(m_hInstResDLL, IDS_QUICK_DETAILS, L"Sending files (click for details or to cancel)");
+	if (m_nFilesToTransfer)
+		swprintf_s(caption, L"%s\n%d / %d     %d%%", label.c_str(), quickFile.load(), m_nFilesToTransfer, percent);
+	else
+		swprintf_s(caption, L"UltraVNC\n%s", label.c_str());
+	SetWindowTextW(quickPanel, caption);
+	SendDlgItemMessage(quickPanel, 1, PBM_SETPOS, percent, 0);
+}
+
+void FileTransfer::CloseQuickPanel()
+{
+	quickActive = false;
+	KillTimer(hWnd, QuickTick);
+	quickRefresh = false;
+	if (quickPanel) DestroyWindow(quickPanel);
+	quickPanel = nullptr;
+}
+
+void FileTransfer::ShowQuickDetails()
+{
+	if (!quickPanel) return;
+	directPaste = {};
+	CloseQuickPanel();
+	ShowFileTransferWindow(true);
+}
+
 int FileTransfer::DoDialog()
 {
 	extern HINSTANCE m_hInstResDLL;
@@ -5196,7 +5310,30 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 
 	switch (uMsg)
 	{
+	case WM_WINDOWPOSCHANGING:
+		if (_this && _this->quickPanel) {
+			auto pos = reinterpret_cast<WINDOWPOS*>(lParam);
+			pos->flags = (pos->flags & ~SWP_SHOWWINDOW) | SWP_NOACTIVATE;
+			return TRUE;
+		}
+		break;
+	case QuickDetails:
+		if (_this) _this->ShowQuickDetails();
+		return TRUE;
+	case QuickDone:
+		if (_this && _this->quickPanel) {
+			_this->CloseQuickPanel();
+			FTListViewClear(GetDlgItem(hWnd, IDC_LOCAL_FILELIST));
+			FTListViewClear(GetDlgItem(hWnd, IDC_REMOTE_FILELIST));
+			SendMessage(hWnd, WM_COMMAND, IDCANCEL, 0);
+		}
+		return TRUE;
 	case WM_TIMER:
+		if (wParam == QuickTick) {
+			if (_this)
+				_this->UpdateQuickPanel();
+			return TRUE;
+		}
 		{
 			// We have to wait for NetBuf flush
 			// !!!: Not necessary anymore - Pb solved on server side.
@@ -5227,9 +5364,15 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
             // CentreWindow(hWnd);
 			l_this->hWnd = hWnd;
 			hFTWnd = hWnd;
+			l_this->m_fVisible = true;
+			l_this->pasteDirectory[0] = 0;
+			if (!l_this->directPaste.names.empty()) {
+				l_this->BeginQuickTransfer();
+				if (!l_this->quickPanel) l_this->directPaste = {};
+			}
 
 			// Window always on top if Fullscreen On
-			if (l_this->m_pCC->InFullScreenMode())
+			if (!l_this->quickPanel && l_this->m_pCC->InFullScreenMode())
 			{
 				RECT Rect;
 				GetWindowRect(hWnd, &Rect);
@@ -5242,7 +5385,7 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 							SWP_SHOWWINDOW);
 			}
 
-			SetForegroundWindow(hWnd);
+			if (!l_this->quickPanel) SetForegroundWindow(hWnd);
 
 			// Set the title 
 			const long lTitleBufSize=256;			
@@ -5370,12 +5513,21 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 		break;
 
 	case WM_APP + 3:
-		if (_this && _this->CanPasteDirectly(hWnd))
+		if (_this && _this->CanPasteDirectly(hWnd)) {
+			_this->waitingForTarget = false;
 			SendMessage(hWnd, WM_COMMAND, MAKEWPARAM(IDC_UPLOAD_B, BN_CLICKED), (LPARAM)GetDlgItem(hWnd, IDC_UPLOAD_B));
+			if (_this->quickPanel && !_this->m_nFilesToTransfer) {
+				if (_this->m_FilesList.empty()) PostMessage(hWnd, QuickDone, 0, 0);
+				else _this->ShowQuickDetails();
+			}
+		} else if (_this) _this->ShowQuickDetails();
 		return TRUE;
 
 	case WM_APP + 2:
-		if (_this) _this->PreparePaste(hWnd);
+		if (_this) {
+			_this->PreparePaste(hWnd);
+			if (!_this->pasteTargetPending && !_this->pasteDirectory[0]) _this->ShowQuickDetails();
+		}
 		return TRUE;
 
 	case WM_APP + 1:
@@ -5578,6 +5730,8 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			}
 			{WCHAR dbg[256]; _snwprintf_s(dbg,256,_TRUNCATE,L"IDC_UPLOAD_B: m_FilesList.size()=%d (nSelCount=%d)\n",(int)_this->m_FilesList.size(),nSelCount); OutputDebugStringW(dbg);}
 			if (_this->m_FilesList.size() == 0) break;
+			if (_this->quickPanel && _this->m_FilesList.size() < ListView_GetSelectedCount(hWndLocalList))
+				_this->ShowQuickDetails();
 
 			// Display Status
 			{ wchar_t _ws40[128]; _snwprintf_s(_ws40,128,_TRUNCATE,L" > %d %s",(int)_this->m_FilesList.size(),sz_H40); SetDlgItemTextW(hWnd,IDC_LOCAL_STATUS,_ws40); }
@@ -6587,6 +6741,7 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 
 
 	case WM_DESTROY:
+		_this->CloseQuickPanel();
 		if (_this->m_timer != 0) KillTimer(hWnd, _this->m_timer);
 		KillTimer(hWnd, 100);
 		EndDialog(hWnd, FALSE);
