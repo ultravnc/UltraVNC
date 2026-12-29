@@ -1694,6 +1694,7 @@ BEGIN
     IDS_PASTE_CHOOSE "Choose a remote folder, then click Send."
     IDS_PASTE_READY "Check the selected items and remote folder, then click Send."
     IDS_PASTE_BUSY "Finish the current transfer or chat first."
+    IDS_QUICK_DETAILS "Sending files (click for details or to cancel)"
     IDS_L97                 "Computer:"
     IDS_L98                 "ID:"
     IDS_L99                 "Port:"

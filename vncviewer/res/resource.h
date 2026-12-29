@@ -793,6 +793,7 @@
 #define IDS_PASTE_CHOOSE 50491
 #define IDS_PASTE_READY 50492
 #define IDS_PASTE_BUSY 50493
+#define IDS_QUICK_DETAILS 50495
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED

@@ -72,6 +72,8 @@ Drop files or folders from one local Explorer directory onto the connected Viewe
 
 Copy files or folders in one local Explorer directory and use the Viewer's Clipboard menu to paste them. Direct Ctrl+V requires explicit opt-in for each connection. The remote folder is detected only when the peer negotiates the UltraVNC file-transfer capability. Service mode requires file-transfer user impersonation and a logged-in user's token; with impersonation disabled you must choose the remote folder manually. If Explorer is unavailable, hangs, has multiple tabs sharing the foreground window (Windows 11), or the target is outside the configured file-transfer root, choose the destination manually. Normal file-transfer permissions and overwrite prompts still apply.
 
+With direct Ctrl+V enabled, a small progress window appears in the lower-right corner of the Viewer's monitor. Click it to open File Transfer for details or cancellation. If a destination cannot be resolved or the transfer needs attention, the full dialog is shown. The Clipboard menu still opens File Transfer for manual review.
+
 ---
 
 ### Remote PC Access Software
