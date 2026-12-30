@@ -836,6 +836,14 @@ vncDesktopThread::run_undetached(void *arg)
 	SetEvent(m_desktop->restart_event);
 	bool blit_polling = false;
 	DWORD lastFullFrameTime = GetTimeFunction();
+	// The driver's buffer can still be black when the first picture is taken,
+	// for example when the monitor is off, and the driver does not always report
+	// the real picture as a change. So look at the whole screen again for a
+	// while after starting.
+	const DWORD FIRST_PICTURE_CHECK_TIME = 10000;
+	const DWORD FIRST_PICTURE_CHECK_INTERVAL = 1000;
+	const DWORD startTime = GetTimeFunction();
+	DWORD lastFirstPictureCheck = startTime;
 	
 	rgncache.assign_union(rfb::Region2D(m_desktop->m_Cliprect));
 
@@ -1056,6 +1064,12 @@ vncDesktopThread::run_undetached(void *arg)
 											m_desktop->m_buffer.SetAccuracy(2);
 										else
 											m_desktop->m_buffer.SetAccuracy(4);
+
+										if (newtick - startTime <= FIRST_PICTURE_CHECK_TIME &&
+											newtick - lastFirstPictureCheck >= FIRST_PICTURE_CHECK_INTERVAL) {
+											lastFirstPictureCheck = newtick;
+											rgncache.assign_union(m_desktop->m_Cliprect);
+										}
 									}
 									
 									
