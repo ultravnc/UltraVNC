@@ -291,13 +291,25 @@ with tempfile.TemporaryDirectory() as tmp:
         install = Path(os.environ.get("VCPKG_INSTALL") or str(Path(os.environ["VCPKG_ROOT"]) / "installed"))
         triplet = install / "x64-windows-static"
         # vcpkg zlib 1.4 and older versions use different static lib names.
-        zlib = next((triplet / "lib" / name for name in ("zlib.lib", "zlibstatic.lib", "z.lib")
+        zlib = next((triplet / "lib" / name for name in (
+            "zlib.lib", "zlibstatic.lib", "z.lib", "zstatic.lib", "libz.lib", "libzstatic.lib")
                      if (triplet / "lib" / name).is_file()), None)
         if zlib is None:
-            candidates = list((triplet / "lib").glob("zlib*.lib"))
+            # vcpkg records installed files per port; use the exact library
+            # listed for zlib even when the upstream library name changes.
+            candidates = set()
+            for manifest in (install / "vcpkg" / "info").glob("zlib_*_x64-windows-static.list"):
+                for line in manifest.read_text(encoding="utf-8").splitlines():
+                    path = install / line
+                    if path.parent == triplet / "lib" and path.suffix.lower() == ".lib" and path.is_file():
+                        candidates.add(path)
+            if len(candidates) != 1:
+                # A test-only install may contain just one static library.
+                candidates = set((triplet / "lib").glob("*.lib"))
             if len(candidates) != 1:
                 raise RuntimeError(f"Cannot identify static zlib in {triplet / 'lib'}: {candidates}")
-            zlib = candidates[0]
+            zlib = candidates.pop()
+        print(f"Using static zlib library: {zlib.name}", flush=True)
         subprocess.run([shutil.which("cl") or "cl", "/nologo", "/utf-8", "/std:c++17", "/EHsc", "/MT",
                         "/I" + str(triplet / "include"), str(src),
                         str(zlib), "/Fe:" + str(exe)], cwd=tmp, check=True)
