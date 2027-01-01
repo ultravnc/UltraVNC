@@ -290,9 +290,17 @@ with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "paste.exe"
         install = Path(os.environ.get("VCPKG_INSTALL") or str(Path(os.environ["VCPKG_ROOT"]) / "installed"))
         triplet = install / "x64-windows-static"
+        # vcpkg zlib 1.4 and older versions use different static lib names.
+        zlib = next((triplet / "lib" / name for name in ("zlib.lib", "zlibstatic.lib", "z.lib")
+                     if (triplet / "lib" / name).is_file()), None)
+        if zlib is None:
+            candidates = list((triplet / "lib").glob("zlib*.lib"))
+            if len(candidates) != 1:
+                raise RuntimeError(f"Cannot identify static zlib in {triplet / 'lib'}: {candidates}")
+            zlib = candidates[0]
         subprocess.run([shutil.which("cl") or "cl", "/nologo", "/utf-8", "/std:c++17", "/EHsc", "/MT",
                         "/I" + str(triplet / "include"), str(src),
-                        str(triplet / "lib/zlib.lib"), "/Fe:" + str(exe)], cwd=tmp, check=True)
+                        str(zlib), "/Fe:" + str(exe)], cwd=tmp, check=True)
     else:
         exe = Path(tmp) / "paste"
         subprocess.run(["g++", "-std=c++17", str(src), "-lz", "-o", str(exe)], check=True)
