@@ -918,74 +918,64 @@ bool FileTransfer::ReceiveFiles(unsigned long lSize, UINT nLen)
 	return true;
 }
 
+bool FileTransfer::BuildRemoteDownloadPath(int index, char (&szDstFileUTF8)[MAX_PATH * 3])
+{
+	HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
+	LVITEMW item = {};
+	item.mask = LVIF_PARAM;
+	item.iItem = index;
+	if (!SendMessageW(hWndRemoteList, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)))
+		return false;
+	const auto* name = reinterpret_cast<const std::wstring*>(item.lParam & ~static_cast<LPARAM>(FT_LPARAM_UNREADABLE));
+	if (!name || name->empty())
+		return false;
+
+	WCHAR display[MAX_PATH + 4] = {};
+	item.pszText = display;
+	item.cchTextMax = _countof(display);
+	SendMessageW(hWndRemoteList, LVM_GETITEMTEXTW, index, reinterpret_cast<LPARAM>(&item));
+	const bool isDirectory = display[0] == L'[' && display[1] == L' ';
+
+	WCHAR szDstFileW[MAX_PATH * 4] = {};
+	const int len = GetDlgItemTextW(hWnd, IDC_CURR_REMOTE, szDstFileW, _countof(szDstFileW));
+	if (!len || _snwprintf_s(szDstFileW + len, _countof(szDstFileW) - len, _TRUNCATE,
+		isDirectory ? L"[ %s ]" : L"%s", name->c_str()) < 0)
+		return false;
+
+	return WideCharToMultiByte(CP_UTF8, 0, szDstFileW, -1, szDstFileUTF8,
+		_countof(szDstFileUTF8), nullptr, nullptr) != 0;
+}
+
 //
 // A file has just been received
 // Request the following one if any
 //
 bool FileTransfer::RequestNextFile()
 {
-//	vnclog.Print(0, _T("RequestNextFile\n"));
-
 	SetGlobalCount();
-
-	m_iFile++; // go to next file in the list of files to receive
-
-	HWND hWndLocalList = GetDlgItem(hWnd, IDC_LOCAL_FILELIST);
-	HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
-
-	// If one more file has to be received, ask for it !
-	if (m_iFile != m_FilesList.end() && !m_fAbort)
+	for (++m_iFile; m_iFile != m_FilesList.end() && !m_fAbort; ++m_iFile)
 	{
-		// Retrieve Unicode filename from lParam
-		LVITEMW ItemW;
-		memset(&ItemW, 0, sizeof(ItemW));
-		ItemW.mask = LVIF_PARAM;
-		ItemW.iItem = *m_iFile;
-		ItemW.iSubItem = 0;
-		SendMessageW(hWndRemoteList, LVM_GETITEMW, 0, (LPARAM)&ItemW);
-		std::wstring* pNameW = reinterpret_cast<std::wstring*>(ItemW.lParam & ~(LPARAM)FT_LPARAM_UNREADABLE);
-
-		// Check display text to determine if it's a directory (shown as "[ name ]")
-		bool bIsDir = false;
-		{ WCHAR _disp[MAX_PATH+4] = {0}; LVITEMW _dii; memset(&_dii,0,sizeof(_dii));
-		  _dii.mask=LVIF_TEXT; _dii.iItem=*m_iFile; _dii.pszText=_disp; _dii.cchTextMax=MAX_PATH+4;
-		  SendMessageW(hWndRemoteList, LVM_GETITEMTEXTW, *m_iFile, (LPARAM)&_dii);
-		  if (_disp[0]==L'[' && _disp[1]==L' ') bIsDir=true; }
-
-		WCHAR szDstFileW[MAX_PATH * 4];
-		GetDlgItemTextW(hWnd, IDC_CURR_REMOTE, szDstFileW, MAX_PATH * 4);
-		if (!wcslen(szDstFileW)) return false; // no destination dir selected
-		if (pNameW)
-		{
-			if (bIsDir) { wcscat_s(szDstFileW, MAX_PATH*4, L"[ "); wcscat_s(szDstFileW, MAX_PATH*4, pNameW->c_str()); wcscat_s(szDstFileW, MAX_PATH*4, L" ]"); }
-			else wcscat_s(szDstFileW, MAX_PATH * 4, pNameW->c_str());
-		}
-
-		// Convert full Unicode path to UTF-8 for sending to server
 		char szDstFileUTF8[MAX_PATH * 3];
-		WideCharToMultiByte(CP_UTF8, 0, szDstFileW, -1, szDstFileUTF8, MAX_PATH * 3, NULL, NULL);
-		RequestRemoteFile(szDstFileUTF8);
+		if (BuildRemoteDownloadPath(*m_iFile, szDstFileUTF8) && RequestRemoteFile(szDstFileUTF8))
+			return true;
+		++m_nFilesTransfered;
+		++m_batchSkipped;
+		SetGlobalCount();
 	}
-	else // All the files have been processed and hopefully received
-	{
-		// Refresh the local list so new files are displayed and highlighted
-		FTListViewClear(hWndLocalList);
-		PopulateLocalListBoxW(hWnd, L"");
 
-		if (m_fAbort)
-			SetStatus(sz_H5);
-		else
-			ShowBatchResult();
+	// Refresh the local list so new files are displayed and highlighted
+	FTListViewClear(GetDlgItem(hWnd, IDC_LOCAL_FILELIST));
+	PopulateLocalListBoxW(hWnd, L"");
 
-		EnableButtons(hWnd);
+	if (m_fAbort)
+		SetStatus(sz_H5);
+	else
+		ShowBatchResult();
 
-		ShowFileTransferWindow(true);
-		Sleep(1000);
-		//MessageBeep(-1);
-
-		// Unlock 
-		m_fFileCommandPending = false;
-	}
+	EnableButtons(hWnd);
+	ShowFileTransferWindow(true);
+	Sleep(1000);
+	m_fFileCommandPending = false;
 
 	return true;
 }
@@ -1147,28 +1137,29 @@ bool FileTransfer::OfferNextFile()
 // 
 void FileTransfer::GetFriendlyFileSizeString(__int64 Size, char* szText, int size)
 {
+	if (size <= 0) return;
 	szText[0] = '\0';
 	if( Size > (1024*1024*1024) )
 	{
 		__int64 lRest = (Size % (1024*1024*1024));
 		Size /= (1024*1024*1024);
-		_snprintf_s(szText, size, 256, "%u.%2.2lu Gb", (unsigned long)Size, (unsigned long)(lRest * 100 / 1024 / 1024 / 1024));
+		_snprintf_s(szText, size, _TRUNCATE, "%u.%2.2lu Gb", (unsigned long)Size, (unsigned long)(lRest * 100 / 1024 / 1024 / 1024));
 	}
 	else if( Size > (1024*1024) )
 	{
 		unsigned long lRest = (Size % (1024*1024));
 		Size /= (1024*1024);
-		_snprintf_s(szText, size, 256, "%u.%2.2lu Mb", (unsigned long)Size, lRest * 100 / 1024 / 1024);
+		_snprintf_s(szText, size, _TRUNCATE, "%u.%2.2lu Mb", (unsigned long)Size, lRest * 100 / 1024 / 1024);
 	}
 	else if ( Size > 1024 )
 	{
 		unsigned long lRest = Size % (1024);
 		Size /= 1024;
-		_snprintf_s(szText, size, 256, "%u.%2.2lu Kb", (unsigned long)Size, lRest * 100 / 1024);
+		_snprintf_s(szText, size, _TRUNCATE, "%u.%2.2lu Kb", (unsigned long)Size, lRest * 100 / 1024);
 	}
 	else
 	{
-		_snprintf_s(szText, size, 256, "%u bytes", (unsigned long)Size);
+		_snprintf_s(szText, size, _TRUNCATE, "%u bytes", (unsigned long)Size);
 	}
 }
 
@@ -1214,10 +1205,18 @@ void FileTransfer::AddFileToFileList(HWND hWnd, int nListId, WIN32_FIND_DATA& fd
 
 	// Build Unicode filename: use pszUnicodeFileName if provided, else convert fd.cFileName from CP_ACP
 	WCHAR szFileNameW[MAX_PATH + 2];
+#ifdef UNICODE
+	if (wcsncpy_s(szFileNameW, pszUnicodeFileName ? pszUnicodeFileName : fd.cFileName, _TRUNCATE) != 0)
+		return;
+#else
 	if (pszUnicodeFileName)
-		wcscpy_s(szFileNameW, pszUnicodeFileName);
-	else
-		MultiByteToWideChar(CP_ACP, 0, (LPCSTR)fd.cFileName, -1, szFileNameW, MAX_PATH);
+	{
+		if (wcsncpy_s(szFileNameW, pszUnicodeFileName, _TRUNCATE) != 0)
+			return;
+	}
+	else if (!MultiByteToWideChar(CP_ACP, 0, fd.cFileName, -1, szFileNameW, _countof(szFileNameW)))
+		return;
+#endif
 
 	if (((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY && wcscmp(szFileNameW, L"."))
 		||
@@ -1225,11 +1224,11 @@ void FileTransfer::AddFileToFileList(HWND hWnd, int nListId, WIN32_FIND_DATA& fd
 	   )
 	{
 		// Build "[dirname]" display name in Unicode
-		WCHAR szDirNameW[MAX_PATH + 4];
-		WCHAR szPrefixW[4], szSuffixW[4];
-		MultiByteToWideChar(CP_ACP, 0, rfbDirPrefix, -1, szPrefixW, 4);
-		MultiByteToWideChar(CP_ACP, 0, rfbDirSuffix, -1, szSuffixW, 4);
-		swprintf_s(szDirNameW, L"%s%s%s", szPrefixW, szFileNameW, szSuffixW);
+		constexpr WCHAR szPrefixW[] = L"" rfbDirPrefix;
+		constexpr WCHAR szSuffixW[] = L"" rfbDirSuffix;
+		WCHAR szDirNameW[_countof(szFileNameW) + _countof(szPrefixW) + _countof(szSuffixW) - 2];
+		if (_snwprintf_s(szDirNameW, _countof(szDirNameW), _TRUNCATE, L"%s%s%s", szPrefixW, szFileNameW, szSuffixW) < 0)
+			return;
 
 		// Insert using Unicode message to support Chinese filenames regardless of dialog mode
 		LVITEMW ItemW;
@@ -1269,15 +1268,19 @@ void FileTransfer::AddFileToFileList(HWND hWnd, int nListId, WIN32_FIND_DATA& fd
 		if (fLocalSide && wcscmp(szFileNameW, L".."))
 		{
 			WCHAR szCurrPathW[MAX_PATH * 4];
-			GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szCurrPathW, MAX_PATH * 4);
-			if (wcslen(szCurrPathW) > 0)
+			const int pathLen = GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szCurrPathW, _countof(szCurrPathW));
+			if (pathLen > 0)
 			{
 				WCHAR szProbeW[MAX_PATH * 4];
-				swprintf_s(szProbeW, MAX_PATH * 4, L"%s%s\\*", szCurrPathW, szFileNameW);
-				WIN32_FIND_DATAW fdProbeW;
-				SetErrorMode(SEM_FAILCRITICALERRORS);
-				HANDLE hProbe = FindFirstFileW(szProbeW, &fdProbeW);
-				SetErrorMode(0);
+				HANDLE hProbe = INVALID_HANDLE_VALUE;
+				if (pathLen < _countof(szCurrPathW) - 1 &&
+					_snwprintf_s(szProbeW, _countof(szProbeW), _TRUNCATE, L"%s%s\\*", szCurrPathW, szFileNameW) >= 0)
+				{
+					WIN32_FIND_DATAW fdProbeW;
+					const UINT previousMode = SetErrorMode(SEM_FAILCRITICALERRORS);
+					hProbe = FindFirstFileW(szProbeW, &fdProbeW);
+					SetErrorMode(previousMode);
+				}
 				if (hProbe == INVALID_HANDLE_VALUE)
 				{
 					LVITEMW flagItem;
@@ -1596,8 +1599,7 @@ void FileTransfer::PopulateLocalListBoxW(HWND hWnd, LPCWSTR szPathW)
 void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 {
 //	vnclog.Print(0, _T("PopulateLocalListBox\n"));
-	char ofDir[MAX_PATH];
-	char ofDirT[MAX_PATH];
+	char ofDirT[MAX_PATH] = {};
 	WCHAR ofDirW[MAX_PATH * 4] = {0};  // Unicode search path - avoids ANSI round-trip corruption
 	WCHAR szSavedParentPathW[MAX_PATH * 4] = {0};  // Unicode parent path for error recovery
 	int nSelected = -1;
@@ -1607,9 +1609,6 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 
 	HWND hWndLocalList = GetDlgItem(hWnd, IDC_LOCAL_FILELIST);
 	HWND hWndRemoteList = GetDlgItem(hWnd, IDC_REMOTE_FILELIST);
-
-	ofDir[0] = '\0';
-	ofDirT[0] = '\0';
 
 	if (lstrlenA(szPath) == 0)
 	{
@@ -1630,7 +1629,10 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 				// Work in Unicode - no ANSI conversion needed!
 				WCHAR szFolderNameW[MAX_PATH * 4] = {0};
 				if (pNameW)
-					wcscpy_s(szFolderNameW, pNameW->c_str());
+				{
+					if (wcsncpy_s(szFolderNameW, pNameW->c_str(), _TRUNCATE) != 0)
+						return;
+				}
 				else
 				{
 					// Fallback: read display text and strip brackets
@@ -1650,8 +1652,10 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 				}
 				
 				// Now navigate to this folder - build full path in Unicode
-				WCHAR szCurrentPathW[MAX_PATH * 4];
-				GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szCurrentPathW, MAX_PATH * 4);
+				WCHAR szCurrentPathW[MAX_PATH * 4] = {};
+				if (GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szCurrentPathW, _countof(szCurrentPathW)) ==
+					_countof(szCurrentPathW) - 1)
+					return;
 				
 				WCHAR szNewPathW[MAX_PATH * 4];
 				if (!_wcsicmp(szFolderNameW, L".."))
@@ -1698,22 +1702,21 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 				else
 				{
 					// Navigate into subfolder
-					_snwprintf_s(szNewPathW, MAX_PATH * 4, _TRUNCATE, L"%s%s\\", szCurrentPathW, szFolderNameW);
+					if (_snwprintf_s(szNewPathW, _countof(szNewPathW), _TRUNCATE,
+						L"%s%s\\", szCurrentPathW, szFolderNameW) < 0)
+						return;
 				}
-				
+
+				if (_snwprintf_s(ofDirW, _countof(ofDirW), _TRUNCATE, L"%s*", szNewPathW) < 0)
+					return;
 				SetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szNewPathW);
-				
-				// Build Unicode search path directly - no ANSI round-trip
-				_snwprintf_s(ofDirW, MAX_PATH * 4, _TRUNCATE, L"%s*", szNewPathW);
-				// Save parent path for error recovery
 				wcscpy_s(szSavedParentPathW, szCurrentPathW);
-				
+
 				// Legacy tracking (ANSI - best effort)
-				WideCharToMultiByte(CP_ACP, 0, szNewPathW, -1, ofDir, MAX_PATH, NULL, NULL);
-				strcat_s(ofDir, "*");
-				WideCharToMultiByte(CP_ACP, 0, szFolderNameW, -1, ofDirT, MAX_PATH, NULL, NULL);
+				if (!WideCharToMultiByte(CP_ACP, 0, szFolderNameW, -1, m_szLastLocalAttemptName,
+					_countof(m_szLastLocalAttemptName), nullptr, nullptr))
+					m_szLastLocalAttemptName[0] = '\0';
 				m_nLastLocalAttemptItem = nSelected;
-				strcpy_s(m_szLastLocalAttemptName, ofDirT);
 				
 				// Skip the rest of the ANSI path building logic
 				goto populate_folder;
@@ -1731,16 +1734,17 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 		else
 		{
 			// General case
-			szPath[6] = '\0';
 			// szPath always contains a drive letter (X:) or (..)
-			strcpy_s(ofDirT, szPath);
+			strncpy_s(ofDirT, szPath, 6);
 			// remember which item was attempted so we can mark it on error
-			LVFINDINFO Info;
-			memset(&Info, 0, sizeof(Info));
+			WCHAR rootW[_countof(ofDirT)];
+			if (!MultiByteToWideChar(CP_ACP, 0, ofDirT, -1, rootW, _countof(rootW)))
+				return;
+			LVFINDINFOW Info = {};
 			Info.flags = LVFI_STRING;
-			Info.psz = (LPCWSTR)ofDirT;
+			Info.psz = rootW;
 			m_nLastLocalAttemptItem = ListView_FindItem(hWndLocalList, -1, &Info);
-			strcpy_s(m_szLastLocalAttemptName, ofDirT);
+			strncpy_s(m_szLastLocalAttemptName, ofDirT, _TRUNCATE);
 			// In the case of (..) we keep the current path intact
 			char szUpDirMask[16];
 			sprintf_s(szUpDirMask, "%s..%s", rfbDirPrefix, rfbDirSuffix);
@@ -1750,23 +1754,18 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 	}
 
 	// Build Unicode search path directly from IDC_CURR_LOCAL
-	char szSavedParentPath[MAX_PATH] = {0};
 	bool bDirectPath = false;
 	if (nSelected == nCount || lstrlenA(ofDirT) == 0)
 	{
-		WCHAR _wb[MAX_PATH * 4];
-		GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, _wb, MAX_PATH * 4);
+		WCHAR _wb[MAX_PATH * 4] = {};
+		GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, _wb, _countof(_wb));
 		if (wcslen(_wb) == 0) return;
 		if (_wb[0] != L'[')
 		{
 			// Build Unicode search path directly - no ANSI corruption
-			_snwprintf_s(ofDirW, MAX_PATH * 4, _TRUNCATE, L"%s*", _wb);
+			if (_snwprintf_s(ofDirW, _countof(ofDirW), _TRUNCATE, L"%s*", _wb) < 0)
+				return;
 			wcscpy_s(szSavedParentPathW, _wb);
-			// Legacy ANSI copies (best effort)
-			WideCharToMultiByte(CP_ACP, 0, _wb, -1, ofDirT, MAX_PATH, NULL, NULL);
-			strcpy_s(szSavedParentPath, ofDirT);
-			strcpy_s(ofDir, ofDirT);
-			strcat_s(ofDir, "*");
 			bDirectPath = true;
 		}
 	}
@@ -1778,14 +1777,13 @@ void FileTransfer::PopulateLocalListBox(HWND hWnd, LPSTR szPath)
 	}
 
 	// Select the good drive in the drives combo box (the first time only)
-	int nIndex = SendDlgItemMessage(hWnd, IDC_LOCAL_DRIVECB, CB_GETCURSEL, 0, 0L);
+	LRESULT nIndex = SendDlgItemMessage(hWnd, IDC_LOCAL_DRIVECB, CB_GETCURSEL, 0, 0L);
 	if (nIndex == LB_ERR)
 	{
-	    char szDrive[5];
-		strcpy_s(szDrive, rfbDirPrefix);
-	    strncat_s(szDrive, ofDir, 2);
-	    nIndex = SendDlgItemMessage(hWnd, IDC_LOCAL_DRIVECB, CB_FINDSTRING, -1, (LPARAM)(LPSTR)szDrive); 
-	    SendDlgItemMessage(hWnd, IDC_LOCAL_DRIVECB, CB_SETCURSEL, nIndex, 0L);
+		WCHAR szDrive[5];
+		_snwprintf_s(szDrive, _countof(szDrive), _TRUNCATE, L"%hs%.2s", rfbDirPrefix, ofDirW);
+		nIndex = SendDlgItemMessageW(hWnd, IDC_LOCAL_DRIVECB, CB_FINDSTRING, -1, reinterpret_cast<LPARAM>(szDrive));
+		SendDlgItemMessage(hWnd, IDC_LOCAL_DRIVECB, CB_SETCURSEL, nIndex, 0L);
 	}
 
 	SetDlgItemTextW(hWnd, IDC_LOCAL_STATUS, sz_H8);
@@ -1836,13 +1834,16 @@ populate_folder:
 		}
 		// Restore saved parent path and re-populate it using Unicode
 		SetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szSavedParentPathW);
-		_snwprintf_s(ofDirW, MAX_PATH * 4, _TRUNCATE, L"%s*", szSavedParentPathW);
+		if (_snwprintf_s(ofDirW, _countof(ofDirW), _TRUNCATE, L"%s*", szSavedParentPathW) < 0)
+			return;
 		ff = FindFirstFileW(ofDirW, &fdW);
 		if (ff == INVALID_HANDLE_VALUE)
 			return; // Parent also unreadable, nothing we can do
 		FTListViewClear(hWndLocalList);
 		// Update m_szLastLocalPath (ANSI - best effort)
-		WideCharToMultiByte(CP_ACP, 0, szSavedParentPathW, -1, m_szLastLocalPath, MAX_PATH, NULL, NULL);
+		if (!WideCharToMultiByte(CP_ACP, 0, szSavedParentPathW, -1, m_szLastLocalPath,
+			_countof(m_szLastLocalPath), nullptr, nullptr))
+			m_szLastLocalPath[0] = '\0';
 			// Fall through to populate parent folder (fdW already valid)
 	} else {
 		FTListViewClear(hWndLocalList);
@@ -1852,7 +1853,9 @@ populate_folder:
 		size_t len = wcslen(szPathCopyW);
 		if (len > 0 && szPathCopyW[len-1] == L'*')
 			szPathCopyW[len-1] = L'\0';
-		WideCharToMultiByte(CP_ACP, 0, szPathCopyW, -1, m_szLastLocalPath, MAX_PATH, NULL, NULL);
+		if (!WideCharToMultiByte(CP_ACP, 0, szPathCopyW, -1, m_szLastLocalPath,
+			_countof(m_szLastLocalPath), nullptr, nullptr))
+			m_szLastLocalPath[0] = '\0';
 	}
 
 	while (bRet != 0)
@@ -2697,14 +2700,17 @@ void FileTransfer::SetStatus(LPCWSTR szStatus)
 //
 // Request a file
 //
-void FileTransfer::RequestRemoteFile(LPSTR szRemoteFileName)
+bool FileTransfer::RequestRemoteFile(LPCSTR szRemoteFileName)
 {
-
 //	vnclog.Print(0, _T("RequestRemoteFile\n"));
-	if (!m_fFTAllowed) return;
+	if (!m_fFTAllowed || !szRemoteFileName || !*szRemoteFileName) return false;
+
+	char szRequest[MAX_PATH * 3];
+	if (strncpy_s(szRequest, szRemoteFileName, _TRUNCATE) != 0)
+		return false;
 
 #if DEBUG_FT
-	{wchar_t debugMsg[2048]; MultiByteToWideChar(CP_UTF8,0,szRemoteFileName,-1,debugMsg,2048);
+	{wchar_t debugMsg[MAX_PATH * 3] = {}; MultiByteToWideChar(CP_UTF8,0,szRequest,-1,debugMsg,_countof(debugMsg));
 	 OutputDebugStringW(L"=== FT_DOWNLOAD: RequestRemoteFile ===\n");
 	 OutputDebugStringW(L"  Requesting file: "); OutputDebugStringW(debugMsg); 
 	 wchar_t debugProto[64]; _snwprintf_s(debugProto,64,_TRUNCATE,L" (UTF-8=%s)\n", m_fServerSupportsUnicode?L"Y":L"N");
@@ -2714,21 +2720,22 @@ void FileTransfer::RequestRemoteFile(LPSTR szRemoteFileName)
 	// Ensure Backward File Transfer compatibility (Directory reception)....
 	if (UsingOldProtocol())
 	{
-		char* p1 = strrchr(szRemoteFileName, '\\') + 1;
-		char* p2 = strrchr(szRemoteFileName, rfbDirSuffix[0]);
-		if (
-			p1[0] == rfbDirPrefix[0] && p1[1] == rfbDirPrefix[1]  // Check dir prefix
-			&& p2[0] == rfbDirSuffix[0] && p2[1] == rfbDirSuffix[1] && p2 != NULL && p1 < p2  // Check dir suffix
-			) //
+		char* name = strrchr(szRequest, '\\');
+		if (!name)
+			return false;
+		++name;
+		const size_t len = strlen(name);
+		const size_t prefixLen = strlen(rfbDirPrefix);
+		const size_t suffixLen = strlen(rfbDirSuffix);
+		if (len > prefixLen + suffixLen &&
+			strncmp(name, rfbDirPrefix, prefixLen) == 0 &&
+			strcmp(name + len - suffixLen, rfbDirSuffix) == 0)
 		{
-			// p1 = strrchr(szRemoteFileName, '\\') + 1;
-			char szDirectoryName[MAX_PATH];
-			strcpy_s(szDirectoryName, p1 + 2); // Skip dir prefix (2 chars)
-			szDirectoryName[strlen(szDirectoryName) - 2] = '\0'; // Remove dir suffix (2 chars)
-			*p1 = '\0';
-			strcat_s(szRemoteFileName, MAX_PATH, "("),
-			strcat_s(szRemoteFileName, MAX_PATH, szDirectoryName);
-			strcat_s(szRemoteFileName, MAX_PATH, ")");
+			const size_t nameLen = len - prefixLen - suffixLen;
+			memmove(name + 1, name + prefixLen, nameLen);
+			name[0] = '(';
+			name[nameLen + 1] = ')';
+			name[nameLen + 2] = '\0';
 		}
 	}
 
@@ -2741,27 +2748,36 @@ void FileTransfer::RequestRemoteFile(LPSTR szRemoteFileName)
 	// szRemoteFileName is already UTF-8 encoded (callers use Unicode->UTF-8 conversion)
 	// For old servers without Unicode support, convert UTF-8 back to CP_ACP
 	char szFileNameToSend[MAX_PATH * 3];
-	if (m_fServerSupportsUnicode)
-	{
-		// Already UTF-8, send as-is
-		strcpy_s(szFileNameToSend, szRemoteFileName);
-	}
-	else
+	char* fileNameToSend = szRequest;
+	if (!m_fServerSupportsUnicode)
 	{
 		// Old server: convert UTF-8 -> Unicode -> CP_ACP
 		WCHAR szFileNameW[MAX_PATH * 4];
-		MultiByteToWideChar(CP_UTF8, 0, szRemoteFileName, -1, szFileNameW, MAX_PATH * 4);
-		WideCharToMultiByte(CP_ACP, 0, szFileNameW, -1, szFileNameToSend, MAX_PATH * 3, NULL, NULL);
+		if (!MultiByteToWideChar(CP_UTF8, 0, szRequest, -1, szFileNameW, _countof(szFileNameW)) ||
+			!WideCharToMultiByte(CP_ACP, 0, szFileNameW, -1, szFileNameToSend,
+				_countof(szFileNameToSend), nullptr, nullptr))
+			return false;
+		fileNameToSend = szFileNameToSend;
 	}
 	
-	ft.length = Swap32IfLE(strlen(szFileNameToSend));
+	const auto length = static_cast<CARD32>(strlen(fileNameToSend));
+	ft.length = Swap32IfLE(length);
 	ft.size = (m_pCC->kbitsPerSecond > 2048) ? Swap32IfLE(0) : Swap32IfLE(1); // 1 means "Enable compression" 
 	//adzm 2010-09
     m_pCC->WriteExactQueue((char *)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
-	m_pCC->WriteExact((char *)szFileNameToSend, strlen(szFileNameToSend));
-	strncpy_s(szRemoteFileNameRequested, sizeof(szRemoteFileNameRequested), szFileNameToSend, _TRUNCATE);
+	strncpy_s(szRemoteFileNameRequested, fileNameToSend, _TRUNCATE);
 	rfbFileHeaderRequested = true;
-	return;
+	m_pCC->WriteExact(fileNameToSend, static_cast<int>(length));
+	return true;
+}
+
+static bool FormatDownloadPath(WCHAR (&output)[MAX_PATH * 4], LPCWSTR path)
+{
+	const bool prefixed = wcsncmp(path, L"\\\\?\\", 4) == 0 || wcsncmp(path, L"\\\\.\\", 4) == 0;
+	const bool unc = !prefixed && wcsncmp(path, L"\\\\", 2) == 0;
+	const bool absoluteDrive = path[0] && path[1] == L':' && path[2] == L'\\';
+	const WCHAR* prefix = unc ? L"\\\\?\\UNC\\" : absoluteDrive ? L"\\\\?\\" : L"";
+	return _snwprintf_s(output, _countof(output), _TRUNCATE, L"%s%s", prefix, path + (unc ? 2 : 0)) >= 0;
 }
 
 //
@@ -2778,7 +2794,7 @@ bool FileTransfer::ReceiveFile(unsigned long lSize, UINT nLen)
 	 OutputDebugStringW(debugMsg);}
 #endif
 
-	rfbFileTransferMsg ft;
+	rfbFileTransferMsg ft = {};
 	ft.type = rfbFileTransfer;
 	ft.contentType = rfbFileHeader;
 	ft.size = Swap32IfLE(0);
@@ -2786,9 +2802,8 @@ bool FileTransfer::ReceiveFile(unsigned long lSize, UINT nLen)
 
 	if (!ViewerBounds::payload(nLen))
 		throw ErrorException(L"Invalid remote filename length.");
-	char *szRemoteFileName = new char [nLen+1];
-	if (szRemoteFileName == NULL) return false;
-	memset(szRemoteFileName, 0, nLen+1);
+	const auto remoteFileName = std::make_unique<char[]>(nLen + 1);
+	char* const szRemoteFileName = remoteFileName.get();
 
 	// Read in the Name of the file to copy (remote full name !)
 	m_pCC->ReadExact(szRemoteFileName, nLen);
@@ -2810,170 +2825,137 @@ bool FileTransfer::ReceiveFile(unsigned long lSize, UINT nLen)
     // 5/2/2008 moved jdp so that the entire packet is read
 	// If lSize = -1 (0xFFFFFFFF) that means that the Src file on the remote machine
 	// could not be opened for some reason (locked, doesn't exits any more...)
+	const UINT remoteCodePage = m_fServerSupportsUnicode ? CP_UTF8 : CP_ACP;
 	if ((UsingOldProtocol() && lSize == 0xFFFFFFFFu)  ||
         (!UsingOldProtocol() && lSize == 0xFFFFFFFFu && sizeH == 0xFFFFFFFFu))
 	{
-		{ wchar_t _wrf[MAX_PATH * 4]; MultiByteToWideChar(CP_UTF8,0,szRemoteFileName,-1,_wrf,MAX_PATH * 4); wchar_t szStatusW[512]; _snwprintf_s(szStatusW,512,_TRUNCATE,L" %s < %s > %s",sz_H12,_wrf,sz_H13); SetStatus(szStatusW); }
-		delete [] szRemoteFileName;
+		WCHAR nameW[MAX_PATH * 4] = {};
+		if (!MultiByteToWideChar(remoteCodePage, 0, szRemoteFileName, -1, nameW, _countof(nameW)))
+			nameW[0] = L'\0';
+		WCHAR status[512];
+		_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s > %s", sz_H12, nameW, sz_H13);
+		SetStatus(status);
         m_fFileDownloadError = true;
 		return false;
 	}
-
-	// Get the current path (destination path) in Unicode
-	WCHAR szDestDirW[MAX_PATH * 4];
-	GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szDestDirW, MAX_PATH * 4);
-	// Also store as CP_ACP for legacy uses below
-	WideCharToMultiByte(CP_ACP, 0, szDestDirW, -1, m_szDestFileName, sizeof(m_szDestFileName), NULL, NULL);
 
 	char *p = strrchr(szRemoteFileName, ',');
 	if (p == NULL)
 		m_szIncomingFileTime[0] = '\0';
 	else 
 	{
-		strcpy_s(m_szIncomingFileTime, p+1);
+		strncpy_s(m_szIncomingFileTime, p + 1, _TRUNCATE);
 		*p = '\0';
 	}
 
-    char  displayName[MAX_PATH * 4];
-    {
-        const char* pSlash = strrchr(szRemoteFileName, '\\');
-        sprintf_s(displayName, MAX_PATH * 4, "%s%s", m_szDestFileName, pSlash ? pSlash + 1 : szRemoteFileName);
-    }
-	// Check the free space on local destination drive
-	bool fErr = false;
-	ULARGE_INTEGER lpFreeBytesAvailable = { 0, 0 };
-	ULARGE_INTEGER lpTotalBytes;		
-	ULARGE_INTEGER lpTotalFreeBytes;
-	unsigned long dwFreeKBytes=0;
+	const auto cancelDownload = [&]() {
+		m_fFileDownloadError = true;
+		ft.size = Swap32IfLE(-1);
+		if (UsingOldProtocol())
+			m_pCC->WriteExact(reinterpret_cast<char*>(&ft), sz_rfbFileTransferMsg);
+		else
+			m_pCC->WriteExact(reinterpret_cast<char*>(&ft), sz_rfbFileTransferMsg, rfbFileTransfer);
+		return false;
+	};
+
 	//security requested filename must be the received filename
-	if (strcmp(szRemoteFileName, szRemoteFileNameRequested) != NULL) {
+	if (strcmp(szRemoteFileName, szRemoteFileNameRequested) != 0) {
 		// Only a "[ name ]" directory request may be answered with a
 		// differently-named reply: the !UVNCDIR-...zip built for that
 		// directory. Anything else is rejected.
 		if (!IsExpectedDirZipReply(szRemoteFileName, szRemoteFileNameRequested, m_fServerSupportsUnicode, UsingOldProtocol()))
-		{
-			delete [] szRemoteFileName;
-			m_fFileDownloadError = true;
-			return false;
-		}
+			return cancelDownload();
 	}
 
-	// Check free space using Unicode API on the destination drive root
+	WCHAR szRemoteFileNameW[MAX_PATH * 4];
+	const WCHAR* filePart = nullptr;
+	if (MultiByteToWideChar(remoteCodePage, 0, szRemoteFileName, -1, szRemoteFileNameW, _countof(szRemoteFileNameW)))
 	{
-		WCHAR szDriveW[8] = {0};
-		if (szDestDirW[0] && szDestDirW[1] == L':') {
-			szDriveW[0] = szDestDirW[0]; szDriveW[1] = L':'; szDriveW[2] = L'\\'; szDriveW[3] = L'\0';
-		} else {
-			wcscpy_s(szDriveW, szDestDirW);
-		}
-		if (!GetDiskFreeSpaceExW(szDriveW, &lpFreeBytesAvailable, &lpTotalBytes, &lpTotalFreeBytes))
-			fErr = true;
+		const WCHAR* slash = wcsrchr(szRemoteFileNameW, L'\\');
+		if (slash && slash[1])
+			filePart = slash + 1;
 	}
-	dwFreeKBytes  = (unsigned long) (Int64ShraMod32(lpFreeBytesAvailable.QuadPart, 10));
-	if (dwFreeKBytes < (unsigned long)(lSize / 1000)) fErr = true;
-
-	bool fErrNoFileName = false;
-	char *plbs = strrchr(szRemoteFileName, '\\');
-	if (plbs == NULL)
-	{ 
-		fErrNoFileName = true;
-		fErr = true;
-	}
-	else if (plbs[1] == '\0')
+	if (!filePart)
 	{
-		fErrNoFileName = true;
-		fErr = true;
+		WCHAR status[512];
+		_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < Invalid remote file name >", sz_H14);
+		SetStatus(status);
+		return cancelDownload();
 	}
 
-	if (fErr)
+	WCHAR szDestDirW[MAX_PATH * 4] = {};
+	const int dirLen = GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szDestDirW, _countof(szDestDirW));
+	if (dirLen > 0 && dirLen < _countof(szDestDirW) - 1 && szDestDirW[dirLen - 1] != L'\\')
+		szDestDirW[dirLen] = L'\\';
+
+	WCHAR displayName[MAX_PATH * 4];
+	_snwprintf_s(displayName, _countof(displayName), _TRUNCATE, L"%s%s", szDestDirW, filePart);
+	const auto rejectDestination = [&]() {
+		WCHAR status[512];
+		_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s > %s", sz_H12, displayName, sz_H16);
+		SetStatus(status);
+		return cancelDownload();
+	};
+	if (!dirLen || dirLen == _countof(szDestDirW) - 1)
+		return rejectDestination();
+
+	// Query the actual destination directory, including UNC shares and mounted volumes.
+	ULARGE_INTEGER freeBytes = {};
+	const auto fileSize = (static_cast<unsigned long long>(sizeH) << 32) | lSize;
+	if (fileSize > static_cast<unsigned long long>(std::numeric_limits<__int64>::max()))
+		return rejectDestination();
+	WCHAR szDestDirLongW[MAX_PATH * 4];
+	if (!FormatDownloadPath(szDestDirLongW, szDestDirW))
+		return rejectDestination();
+	if (!GetDiskFreeSpaceExW(szDestDirLongW, &freeBytes, nullptr, nullptr) || freeBytes.QuadPart < fileSize)
 	{
-		wchar_t szStatusW4[512];
-		if (!fErrNoFileName)
-			{ wchar_t _wdn[MAX_PATH * 4]; MultiByteToWideChar(CP_UTF8,0,displayName,-1,_wdn,MAX_PATH * 4); wchar_t szStatusW4[512]; _snwprintf_s(szStatusW4,512,_TRUNCATE,L" %s < %s >",sz_H14,_wdn); SetStatus(szStatusW4); }
-		else
-			_snwprintf_s(szStatusW4,512,_TRUNCATE,L" %s < Invalid remote file name >",sz_H14);
-
-		delete [] szRemoteFileName;
-		// Tell the server to cancel the transfer
-		ft.size = Swap32IfLE(-1);
-		if (UsingOldProtocol())
-			m_pCC->WriteExact((char *)&ft, sz_rfbFileTransferMsg);
-		else
-			m_pCC->WriteExact((char *)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
-        m_fFileDownloadError = true;
-		return false;
+		WCHAR status[512];
+		_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s >", sz_H14, displayName);
+		SetStatus(status);
+		return cancelDownload();
 	}
 
+	char szFilePartUTF8[MAX_PATH * 3];
+	if (!WideCharToMultiByte(CP_UTF8, 0, filePart, -1, szFilePartUTF8, _countof(szFilePartUTF8), nullptr, nullptr))
+		return rejectDestination();
+	const std::string tempName = make_temp_filename(szFilePartUTF8);
+	WCHAR szTempNameW[MAX_PATH * 4];
+	if (!MultiByteToWideChar(CP_UTF8, 0, tempName.c_str(), -1, szTempNameW, _countof(szTempNameW)) ||
+		_snwprintf_s(m_szDestFileNameW, _countof(m_szDestFileNameW), _TRUNCATE, L"%s%s", szDestDirW, szTempNameW) < 0 ||
+		!WideCharToMultiByte(CP_ACP, 0, m_szDestFileNameW, -1, m_szDestFileName,
+			_countof(m_szDestFileName), nullptr, nullptr))
+		return rejectDestination();
 
-    // Build destination filename: decode UTF-8 remote filename to Unicode, append to local dir
-    {
-        // Decode the UTF-8 remote filename to Unicode
-        WCHAR szRemoteFileNameW[MAX_PATH * 4];
-        MultiByteToWideChar(CP_UTF8, 0, szRemoteFileName, -1, szRemoteFileNameW, MAX_PATH * 4);
-        // Get just the filename part (after last backslash)
-        const WCHAR* pFilePartW = wcsrchr(szRemoteFileNameW, L'\\');
-        if (pFilePartW) pFilePartW++; else pFilePartW = szRemoteFileNameW;
-        // Apply temp filename logic on the Unicode filename
-        char szFilePartUTF8[MAX_PATH * 3];
-        WideCharToMultiByte(CP_UTF8, 0, pFilePartW, -1, szFilePartUTF8, MAX_PATH * 3, NULL, NULL);
-        std::string tempName = make_temp_filename(szFilePartUTF8);
-        WCHAR szTempNameW[MAX_PATH * 4];
-        MultiByteToWideChar(CP_UTF8, 0, tempName.c_str(), -1, szTempNameW, MAX_PATH * 4);
-        // Build full Unicode dest path and store as member for FinishFileReception
-        wcscpy_s(m_szDestFileNameW, szDestDirW);
-        wcscat_s(m_szDestFileNameW, szTempNameW);
-        // Also store CP_ACP version for legacy code that reads m_szDestFileName
-        WideCharToMultiByte(CP_ACP, 0, m_szDestFileNameW, -1, m_szDestFileName, sizeof(m_szDestFileName), NULL, NULL);
-        m_nnFileSize = (((__int64)(sizeH)) << 32) + lSize;
-        char szFFS[96];
-        GetFriendlyFileSizeString(m_nnFileSize, szFFS, 96);
-        { wchar_t _wdn2[MAX_PATH * 4]; MultiByteToWideChar(CP_UTF8,0,displayName,-1,_wdn2,MAX_PATH * 4); wchar_t _wffs[96]; MultiByteToWideChar(CP_ACP,0,szFFS,-1,_wffs,96); wchar_t szStatusW12[512]; _snwprintf_s(szStatusW12,512,_TRUNCATE,L" %s < %s > (%s) <<<",sz_H15,_wdn2,_wffs); SetStatus(szStatusW12); }
-        SetTotalSize(hWnd, lSize);
-        SetGauge(hWnd, 0);
-        UpdateWindow(hWnd);
-        // DEBUG: Show destination path
-        #if DEBUG_FT
+	WCHAR szDestLongW[MAX_PATH * 4];
+	if (!FormatDownloadPath(szDestLongW, m_szDestFileNameW))
+		return rejectDestination();
+
+	m_nnFileSize = static_cast<__int64>(fileSize);
+	char szFFS[96];
+	GetFriendlyFileSizeString(m_nnFileSize, szFFS, _countof(szFFS));
+	WCHAR status[512];
+	_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s > (%hs) <<<", sz_H15, displayName, szFFS);
+	SetStatus(status);
+	SetTotalSize(hWnd, lSize);
+	SetGauge(hWnd, 0);
+	UpdateWindow(hWnd);
+
+#if DEBUG_FT
 		OutputDebugStringW(L"  Creating dest file: "); OutputDebugStringW(m_szDestFileNameW); OutputDebugStringW(L"\n");
 #endif
-        
-        // Create the local Destination file using Unicode path with \\?\ prefix for long path support
-        WCHAR szDestLongW[MAX_PATH * 4];
-        if (m_szDestFileNameW[0] && m_szDestFileNameW[1] == L':')
-            _snwprintf_s(szDestLongW, MAX_PATH * 4, _TRUNCATE, L"\\\\?\\%s", m_szDestFileNameW);
-        else
-            wcscpy_s(szDestLongW, m_szDestFileNameW);
-        m_hDestFile = CreateFileW(szDestLongW,
-                            GENERIC_WRITE | GENERIC_READ,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE,
-                            NULL,
-                            OPEN_ALWAYS,
-                            FILE_FLAG_SEQUENTIAL_SCAN,
-                            NULL);
-    }
 
+	m_hDestFile = CreateFileW(szDestLongW, GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+		nullptr, OPEN_ALWAYS, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 	// sf@2004 - Delta Transfer
 	bool fAlreadyExists = (GetLastError() == ERROR_ALREADY_EXISTS);
 
 	if (m_hDestFile == INVALID_HANDLE_VALUE)
 	{
-		{ wchar_t _wdn3[MAX_PATH * 4]; MultiByteToWideChar(CP_UTF8,0,displayName,-1,_wdn3,MAX_PATH * 4); wchar_t szStatusW3[512]; _snwprintf_s(szStatusW3,512,_TRUNCATE,L" %s < %s > %s",sz_H12,_wdn3,sz_H16); SetStatus(szStatusW3); }
 #if DEBUG_FT
-				OutputDebugStringW(L"  ERROR: CreateFileW failed for destination file\n");
+		OutputDebugStringW(L"  ERROR: CreateFileW failed for destination file\n");
 #endif
-		CloseHandle(m_hDestFile);
-		delete [] szRemoteFileName;
-        m_fFileDownloadError =  true;
-
-		// Tell the server to cancel the transfer
-		ft.size = Swap32IfLE(-1);
-		if (UsingOldProtocol())
-			m_pCC->WriteExact((char *)&ft, sz_rfbFileTransferMsg);
-		else
-			m_pCC->WriteExact((char *)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
-		return false;
+		return rejectDestination();
 	}
-
-	delete [] szRemoteFileName;
 
 	m_pCC->CheckFileChunkBufferSize(m_nBlockSize + 1024);
 
@@ -3056,18 +3038,51 @@ bool FileTransfer::ReceiveFile(unsigned long lSize, UINT nLen)
 bool FileTransfer::ReceiveFileChunk(UINT nLen, int nSize)
 {
 //	vnclog.Print(0, _T("ReceiveFileChunk\n"));
-	if (!m_fFileDownloadRunning) return false;
+	const bool fAlreadyHere = nSize == 2;
+	const bool running = m_fFileDownloadRunning && m_hDestFile != INVALID_HANDLE_VALUE;
+	const bool finishPending = running && m_fFileDownloadError && !m_fPrintJob;
+	const bool oversized = nLen > m_pCC->m_filechunkbufsize;
+
+	// Continue reading legacy DSM packets in the outer dispatch loop.
+	if (UsingOldProtocol() && m_pCC->m_fUsePlugin && !m_pCC->m_fPluginStreamingIn)
+		m_readNextLegacyPacket = true;
+
+	if (running && m_fPrintJob && oversized)
+		throw ErrorException(L"Invalid print job packet length.");
+
+	if (!running || m_fFileDownloadError || oversized)
+	{
+		// Delta packets carry a seek length, not a payload.
+		if (!fAlreadyHere && nLen)
+		{
+			if (!oversized)
+				m_pCC->ReadExact(reinterpret_cast<char*>(m_pCC->m_filechunkbuf), static_cast<int>(nLen));
+			else if (m_pCC->m_fUsePlugin)
+			{
+				// DSM needs the original record length for the restore call.
+				const auto discarded = std::make_unique<char[]>(nLen);
+				m_pCC->ReadExact(discarded.get(), static_cast<int>(nLen));
+			}
+			else
+			{
+				char discarded[4096];
+				for (UINT remaining = nLen; remaining;)
+				{
+					const UINT count = std::min(remaining, static_cast<UINT>(sizeof(discarded)));
+					m_pCC->ReadExact(discarded, static_cast<int>(count));
+					remaining -= count;
+				}
+			}
+		}
+		if (finishPending)
+			FinishFileReception();
+		else if (running && oversized)
+			m_fFileDownloadError = true;
+		return false;
+	}
 
 	static DWORD s_debugLastReport = 0;
 	static __int64 s_debugLastBytes = 0;
-
-	if (m_fFileDownloadError && !m_fPrintJob)
-	{
-#if DEBUG_FT
-			OutputDebugStringW(L"  ReceiveFileChunk: m_fFileDownloadError=TRUE, calling FinishFileReception\n");
-#endif
-		FinishFileReception();
-	}
 
 	// DEBUG: Report progress every 1 second
 	if (GetTickCount() - s_debugLastReport > 1000)
@@ -3084,14 +3099,7 @@ bool FileTransfer::ReceiveFileChunk(UINT nLen, int nSize)
 	}
 
 	BOOL fRes = true;
-	bool fAlreadyHere = (nSize == 2);
 	m_fPacketCompressed = true; // sf@2005 - This missing line was causing RC19 file reception bug...
-
-	if (nLen > m_pCC->m_filechunkbufsize) {
-		if (m_fPrintJob)
-			throw ErrorException(L"Invalid print job packet length.");
-		return false;
-	}
 
 	// sf@2004 - Delta Transfer - Empty packet
 	if (fAlreadyHere) 
@@ -3116,23 +3124,22 @@ bool FileTransfer::ReceiveFileChunk(UINT nLen, int nSize)
 		if (nSize == 0) 
 			m_fPacketCompressed = false;
 		
-		unsigned int nRawBytes = (m_fPrintJob ? sz_rfbBlockSize : m_nBlockSize) + 1024;
+		uLongf nRawBytes = (m_fPrintJob ? sz_rfbBlockSize : m_nBlockSize) + 1024;
 
 		if (m_fPacketCompressed)
 		{
 			// Decompress incoming data
 			m_pCC->CheckFileZipBufferSize(nRawBytes);
-			int nRetU = uncompress(	(unsigned char*)m_pCC->m_filezipbuf,// Dest 
-									(unsigned long *)&nRawBytes,// Dest len
+			const int nRetU = uncompress(	(unsigned char*)m_pCC->m_filezipbuf,// Dest
+									&nRawBytes,// Dest len
 									(unsigned char*)m_pCC->m_filechunkbuf,		// Src
 									nLen		// Src len
 								 );							    
 
-			if (nRetU != 0)
+			if (nRetU != Z_OK)
 			{
-				// vnclog.Print(0, _T("uncompress error in ReceiveFile: %d\n"), nRet);
 				m_fFileDownloadError = true;
-				// break;
+				return false;
 			}
 			Sleep(5);
 		}
@@ -3214,11 +3221,6 @@ bool FileTransfer::ReceiveFileChunk(UINT nLen, int nSize)
 		}
 	}
 
-	// Continue reading legacy DSM packets in the outer dispatch loop.
-	if (UsingOldProtocol() && m_pCC->m_fUsePlugin && !m_pCC->m_fPluginStreamingIn)
-	{
-		m_readNextLegacyPacket = true;
-	}
 	return true;
 
 }
@@ -3251,15 +3253,22 @@ bool FileTransfer::FinishFileReception()
 	// TODO : check dwNbReceivedPackets and dwTotalNbBytesWritten or test a checksum
 	FlushFileBuffers(m_hDestFile);
 
-    std::string realName = get_real_filename(m_szDestFileName);
-    
-	wchar_t szStatusW4[512 + 256];
-	{ wchar_t _wrn[MAX_PATH * 4]; MultiByteToWideChar(CP_UTF8,0,realName.c_str(),-1,_wrn,MAX_PATH * 4); wchar_t szStatusW4[512]; _snwprintf_s(szStatusW4,512,_TRUNCATE,L" %s < %s >",sz_H17,_wrn); SetStatus(szStatusW4); }
+	WCHAR realNameW[MAX_PATH * 4];
+	wcscpy_s(realNameW, m_szDestFileNameW);
+	constexpr WCHAR prefixW[] = L"" rfbPartialFilePrefix;
+	WCHAR* slash = wcsrchr(realNameW, L'\\');
+	WCHAR* pos = slash ? slash + 1 : realNameW;
+	if (wcsncmp(pos, prefixW, wcslen(prefixW)) == 0)
+		wmemmove(pos, pos + wcslen(prefixW), wcslen(pos + wcslen(prefixW)) + 1);
+
+	WCHAR status[512];
+	_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s >", sz_H17, realNameW);
+	SetStatus(status);
 	// Set the DestFile Time Stamp
-	if (strlen(m_szIncomingFileTime))
+	if (strlen(m_szIncomingFileTime) >= sizeof("00/00/0000 00:00") - 1)
 	{
 		FILETIME DestFileTime;
-		SYSTEMTIME FileTime;
+		SYSTEMTIME FileTime = {};
 		FileTime.wMonth  = atoi(m_szIncomingFileTime);
 		FileTime.wDay    = atoi(m_szIncomingFileTime + 3);
 		FileTime.wYear   = atoi(m_szIncomingFileTime + 6);
@@ -3267,19 +3276,20 @@ bool FileTransfer::FinishFileReception()
 		FileTime.wMinute = atoi(m_szIncomingFileTime + 14);
 		FileTime.wMilliseconds = 0;
 		FileTime.wSecond = 0;
-		SystemTimeToFileTime(&FileTime, &DestFileTime);
-		// ToDo: hook error
-		SetFileTime(m_hDestFile, &DestFileTime, &DestFileTime, &DestFileTime);
+		if (SystemTimeToFileTime(&FileTime, &DestFileTime))
+			SetFileTime(m_hDestFile, &DestFileTime, &DestFileTime, &DestFileTime);
 	}
 
 	CloseHandle(m_hDestFile);
+	m_hDestFile = INVALID_HANDLE_VALUE;
 
 	// sf@2004 - Delta Transfer - Now we can keep the existing file data :)
-	if (m_fFileDownloadError && (UsingOldProtocol() || m_fUserAbortedFileTransfer)) {
-		WCHAR _dlp[MAX_PATH*4];
-		if (m_szDestFileNameW[0] && m_szDestFileNameW[1]==L':') _snwprintf_s(_dlp,MAX_PATH*4,_TRUNCATE,L"\\\\?\\%s",m_szDestFileNameW); else wcscpy_s(_dlp,m_szDestFileNameW);
-		DeleteFileW(_dlp);
-	}
+	WCHAR srcLongW[MAX_PATH * 4];
+	const bool hasSourcePath = FormatDownloadPath(srcLongW, m_szDestFileNameW);
+	if (!hasSourcePath)
+		m_fFileDownloadError = true;
+	else if (m_fFileDownloadError && (UsingOldProtocol() || m_fUserAbortedFileTransfer))
+		DeleteFileW(srcLongW);
 
 	// sf@2003 - Directory Transfer trick
 	// If the file is an Ultra Directory Zip we unzip it here and we delete the
@@ -3290,7 +3300,7 @@ bool FileTransfer::FinishFileReception()
     // hide the stop button
     ShowWindow(GetDlgItem(hWnd, IDC_ABORT_B), SW_HIDE);
 	ShowWindow(GetDlgItem(hWnd, IDC_ABORT_B2), SW_HIDE);
-	bool bWasDir = UnzipPossibleDirectory(m_szDestFileNameW);
+	bool bWasDir = hasSourcePath && UnzipPossibleDirectory(srcLongW);
     ShowWindow(GetDlgItem(hWnd, IDC_ABORT_B), SW_SHOW);
 	ShowWindow(GetDlgItem(hWnd, IDC_ABORT_B2), SW_SHOW);
 
@@ -3301,24 +3311,13 @@ bool FileTransfer::FinishFileReception()
 
     if (!m_fFileDownloadError && !bWasDir)
     {
-		// Build real (final) Unicode filename by stripping the !UVNCPFT- prefix from m_szDestFileNameW
-		WCHAR realNameW[MAX_PATH * 4];
-		wcscpy_s(realNameW, m_szDestFileNameW);
-		{
-			// find and remove rfbPartialFilePrefix in Unicode path
-			WCHAR prefixW[32];
-			MultiByteToWideChar(CP_ACP, 0, rfbPartialFilePrefix, -1, prefixW, 32);
-			WCHAR *pos = wcsstr(realNameW, prefixW);
-			if (pos)
-				wmemmove(pos, pos + wcslen(prefixW), wcslen(pos + wcslen(prefixW)) + 1);
-		}
-        WCHAR srcLongW[MAX_PATH*4], dstLongW[MAX_PATH*4];
-        if (m_szDestFileNameW[0] && m_szDestFileNameW[1]==L':') _snwprintf_s(srcLongW,MAX_PATH*4,_TRUNCATE,L"\\\\?\\%s",m_szDestFileNameW); else wcscpy_s(srcLongW,m_szDestFileNameW);
-        if (realNameW[0] && realNameW[1]==L':') _snwprintf_s(dstLongW,MAX_PATH*4,_TRUNCATE,L"\\\\?\\%s",realNameW); else wcscpy_s(dstLongW,realNameW);
-        if (!::MoveFileExW(srcLongW, dstLongW, MOVEFILE_REPLACE_EXISTING))
+        WCHAR dstLongW[MAX_PATH * 4];
+        if (!FormatDownloadPath(dstLongW, realNameW) || !::MoveFileExW(srcLongW, dstLongW, MOVEFILE_REPLACE_EXISTING))
        {
             // failure. Updated status
-            { wchar_t _wrn2[MAX_PATH * 4]; MultiByteToWideChar(CP_UTF8,0,realName.c_str(),-1,_wrn2,MAX_PATH * 4); wchar_t szStatusW5[512]; _snwprintf_s(szStatusW5,512,_TRUNCATE,L" %s < %s >",sz_H12,_wrn2); SetStatus(szStatusW5); }
+            m_fFileDownloadError = true;
+            _snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s >", sz_H12, realNameW);
+            SetStatus(status);
         }
     }
 
@@ -3506,64 +3505,59 @@ void FileTransfer::PrintPendingJob()
 //
 bool FileTransfer::UnzipPossibleDirectory(LPCWSTR szFileName)
 {
+	if (m_fFileDownloadError || !szFileName)
+		return false;
+
 #if DEBUG_FT
 	OutputDebugStringW(L"\n=== UnzipPossibleDirectory (viewer) ===\n");
 	OutputDebugStringW(L"  szFileName: "); OutputDebugStringW(szFileName); OutputDebugStringW(L"\n");
 #endif
 	
-	// Convert Unicode zip path to ANSI (zip path is always ASCII-safe temp dir)
-	char szFileNameA[MAX_PATH * 3];
-	WideCharToMultiByte(CP_ACP, 0, szFileName, -1, szFileNameA, sizeof(szFileNameA), NULL, NULL);
-
-	if (!m_fFileDownloadError
-		&&
-		!strncmp(strrchr(szFileNameA, '\\') + 1, rfbZipDirectoryPrefix, strlen(rfbZipDirectoryPrefix))
-	   )
+	constexpr WCHAR zipPrefix[] = L"" rfbZipDirectoryPrefix;
+	const WCHAR* slash = wcsrchr(szFileName, L'\\');
+	if (slash && wcsncmp(slash + 1, zipPrefix, wcslen(zipPrefix)) == 0)
 	{
 #if DEBUG_FT
 		OutputDebugStringW(L"  Directory zip detected - proceeding with extract+rename\n");
 #endif
-		// Get parent path in Unicode directly (preserves national characters)
+		const auto rejectArchive = [&]() {
+			DeleteFileW(szFileName);
+			m_fFileDownloadError = true;
+			WCHAR status[512];
+			_snwprintf_s(status, _countof(status), _TRUNCATE, L" %s < %s >", sz_H12, slash + 1);
+			SetStatus(status);
+			return true;
+		};
+		const WCHAR* dash = wcschr(slash + 1, L'-');
+		const WCHAR* dot = wcsrchr(slash + 1, L'.');
+		if (!dash || !dot || dot <= dash + 1)
+			return rejectArchive();
+
 		WCHAR szParentPathW[MAX_PATH * 4];
-		wcscpy_s(szParentPathW, szFileName);
-		WCHAR* pw = wcsrchr(szParentPathW, L'\\');
-		if (pw) *(pw + 1) = L'\0'; // Keep trailing backslash, remove filename
-		
-		// Also get ANSI version for zip library (zip path itself is ASCII-safe)
-		char szPath[MAX_PATH * 3];
-		char szDirName[MAX_PATH * 3];
-		strcpy_s(szPath, szFileNameA);
-		char* p = strrchr(szPath, '\\') + 1;
-		char* p2 = strchr(p, '-') + 1; // rfbZipDirectoryPrefix MUST have a "-" at the end
-		strcpy_s(szDirName, p2);
-		char* p3 = strrchr(szDirName, '.');
-		*p3 = '\0';
-		if (p != NULL) *p = '\0';
-		// szPath is now the parent dir in ANSI (for zip extraction)
-		// szParentPathW is the parent dir in Unicode (for rename, preserves national chars)
-		// szDirName is either hex-encoded UTF-8 dirname or 8.3 name (old format)
+		const size_t parentLen = slash - szFileName + 1;
+		if (parentLen >= _countof(szParentPathW))
+			return rejectArchive();
+		wcsncpy_s(szParentPathW, szFileName, parentLen);
 
-		// Detect hex encoding: all chars are hex digits and length is even
-		bool bIsHexEncoded = (strlen(szDirName) > 0 && strlen(szDirName) % 2 == 0);
-		for (int _ci = 0; bIsHexEncoded && szDirName[_ci]; _ci++)
-			if (!isxdigit((unsigned char)szDirName[_ci])) bIsHexEncoded = false;
-
-		// Decode hex -> UTF-8 -> Unicode dirname for the final folder name
-		WCHAR szFinalDirNameW[MAX_PATH * 4] = L"";
-		if (bIsHexEncoded)
+		const std::wstring dirName(dash + 1, dot);
+		WCHAR szFinalDirNameW[MAX_PATH * 4];
+		const WCHAR* szEffectiveNameW = dirName.c_str();
+		if (dirName.size() % 2 == 0 && dirName.find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring::npos)
 		{
 #if DEBUG_FT
 			OutputDebugStringW(L"  Hex-encoded dirname detected\n");
 #endif
-			char szUtf8[MAX_PATH * 4];
-			int nBytes = 0;
-			for (int _di = 0; szDirName[_di] && szDirName[_di + 1]; _di += 2, nBytes++)
+			std::string utf8;
+			for (size_t i = 0; i < dirName.size(); i += 2)
 			{
-				char _hx[3] = { szDirName[_di], szDirName[_di + 1], '\0' };
-				szUtf8[nBytes] = (char)strtol(_hx, NULL, 16);
+				const WCHAR hex[] = { dirName[i], dirName[i + 1], L'\0' };
+				utf8.push_back(static_cast<char>(wcstol(hex, nullptr, 16)));
 			}
-			szUtf8[nBytes] = '\0';
-			MultiByteToWideChar(CP_UTF8, 0, szUtf8, -1, szFinalDirNameW, MAX_PATH * 4);
+			if (utf8.find('\0') != std::string::npos ||
+				!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1,
+					szFinalDirNameW, _countof(szFinalDirNameW)))
+				return rejectArchive();
+			szEffectiveNameW = szFinalDirNameW;
 #if DEBUG_FT
 			OutputDebugStringW(L"  Decoded dirname: "); OutputDebugStringW(szFinalDirNameW); OutputDebugStringW(L"\n");
 #endif
@@ -3572,45 +3566,26 @@ bool FileTransfer::UnzipPossibleDirectory(LPCWSTR szFileName)
 		// Security: the final folder name comes from the server. It must be a
 		// single plain folder name - reject "..", path separators, drive
 		// specifiers and trailing dots/spaces before extracting anything.
-		WCHAR szDirNameW2[MAX_PATH * 4];
-		MultiByteToWideChar(CP_ACP, 0, szDirName, -1, szDirNameW2, MAX_PATH * 4);
-		const WCHAR* szEffectiveNameW = (wcslen(szFinalDirNameW) > 0) ? szFinalDirNameW : szDirNameW2;
 		if (!IsSafeFileNameW(szEffectiveNameW))
-		{
-#if DEBUG_FT
-			OutputDebugStringW(L"  REJECTED unsafe dir name: "); OutputDebugStringW(szEffectiveNameW); OutputDebugStringW(L"\n");
-#endif
-			DeleteFileW(szFileName);
-			m_fFileDownloadError = true;
-			wchar_t szStatusErr[512];
-			_snwprintf_s(szStatusErr, 512, _TRUNCATE, L" %s < %s >", sz_H12, szEffectiveNameW);
-			SetStatus(szStatusErr);
-			return true;
-		}
+			return rejectArchive();
 
 		// Extract to ASCII temp name, then rename to Unicode
-		char szExtractName[64];
-		sprintf_s(szExtractName, "UVNCTMP%08X", GetTickCount());
-		char szExtractPath[MAX_PATH * 3];
-		strcpy_s(szExtractPath, szPath);
-		strcat_s(szExtractPath, MAX_PATH * 3, szExtractName);
+		WCHAR szExtractName[64];
+		swprintf_s(szExtractName, L"UVNCTMP%08lX", GetTickCount());
+		WCHAR szExtractPathW[MAX_PATH * 4], szFinalPathW[MAX_PATH * 4];
+		if (_snwprintf_s(szExtractPathW, _countof(szExtractPathW), _TRUNCATE, L"%s%s", szParentPathW, szExtractName) < 0 ||
+			_snwprintf_s(szFinalPathW, _countof(szFinalPathW), _TRUNCATE, L"%s%s", szParentPathW, szEffectiveNameW) < 0)
+			return rejectArchive();
 
 #if DEBUG_FT
-		OutputDebugStringW(L"  szPath (ANSI): ");
-		WCHAR _dbgPath[MAX_PATH * 4]; MultiByteToWideChar(CP_ACP, 0, szPath, -1, _dbgPath, MAX_PATH * 4);
-		OutputDebugStringW(_dbgPath); OutputDebugStringW(L"\n");
-		
-		OutputDebugStringW(L"  szExtractPath (ANSI): ");
-		WCHAR _dbgExtract[MAX_PATH * 4]; MultiByteToWideChar(CP_ACP, 0, szExtractPath, -1, _dbgExtract, MAX_PATH * 4);
-		OutputDebugStringW(_dbgExtract); OutputDebugStringW(L"\n");
+		OutputDebugStringW(L"  szExtractPath: ");
+		OutputDebugStringW(szExtractPathW); OutputDebugStringW(L"\n");
 #endif
 
 		bool fUnzip = false;
-		WCHAR szExtractPathW[MAX_PATH * 4];
-		MultiByteToWideChar(CP_ACP, 0, szExtractPath, -1, szExtractPathW, MAX_PATH * 4);
-		
-		{ wchar_t _wdn4[MAX_PATH * 4]; MultiByteToWideChar(CP_ACP, 0, szExtractName, -1, _wdn4, MAX_PATH * 4);
-		  wchar_t szStatusW6[MAX_PATH * 4 + 64]; _snwprintf_s(szStatusW6, MAX_PATH * 4 + 64, _TRUNCATE, L" %s < %s >", sz_H59, _wdn4); SetStatus(szStatusW6);
+		WCHAR szStatusW6[MAX_PATH * 4 + 64];
+		_snwprintf_s(szStatusW6, _countof(szStatusW6), _TRUNCATE, L" %s < %s >", sz_H59, szExtractName);
+		SetStatus(szStatusW6);
 
 #if DEBUG_FT
 		OutputDebugStringW(L"  Calling UnZipDirectory (Unicode)...\n");
@@ -3648,10 +3623,10 @@ bool FileTransfer::UnzipPossibleDirectory(LPCWSTR szFileName)
 			fUnzip = m_pMiniZipNG->UnZipDirectory(szExtractPathW, szFileName);
 		}
 		if (fUnzip)
-			_snwprintf_s(szStatusW6, MAX_PATH * 4 + 64, _TRUNCATE, L" %s < %s >", sz_H61, _wdn4);
+			_snwprintf_s(szStatusW6, _countof(szStatusW6), _TRUNCATE, L" %s < %s >", sz_H61, szExtractName);
 		else
-			_snwprintf_s(szStatusW6, MAX_PATH * 4 + 64, _TRUNCATE, L" %s < %s >. %s", sz_H62, _wdn4, sz_H63);
-		SetStatus(szStatusW6); }
+			_snwprintf_s(szStatusW6, _countof(szStatusW6), _TRUNCATE, L" %s < %s >. %s", sz_H62, szExtractName, sz_H63);
+		SetStatus(szStatusW6);
 
 		// Check if extracted folder exists
 		DWORD dwAttr = GetFileAttributesW(szExtractPathW);
@@ -3667,17 +3642,6 @@ bool FileTransfer::UnzipPossibleDirectory(LPCWSTR szFileName)
 #if DEBUG_FT
 			OutputDebugStringW(L"  Unzip SUCCESS\n");
 #endif
-		
-			// Rename extracted temp folder to original Unicode dirname
-			WCHAR szExtractPathW[MAX_PATH * 4];
-			WCHAR szFinalPathW[MAX_PATH * 4];
-
-			// Use szParentPathW directly (Unicode, preserves national chars)
-			WCHAR szExtractNameW[64];
-			MultiByteToWideChar(CP_ACP, 0, szExtractName, -1, szExtractNameW, 64);
-			_snwprintf_s(szExtractPathW, MAX_PATH * 4, _TRUNCATE, L"%s%s", szParentPathW, szExtractNameW);
-
-			_snwprintf_s(szFinalPathW, MAX_PATH * 4, _TRUNCATE, L"%s%s", szParentPathW, szEffectiveNameW);
 #if DEBUG_FT
 			OutputDebugStringW(L"  Renaming:\n    From: "); OutputDebugStringW(szExtractPathW);
 			OutputDebugStringW(L"\n    To: "); OutputDebugStringW(szFinalPathW); OutputDebugStringW(L"\n");
@@ -3738,11 +3702,12 @@ bool FileTransfer::AbortFileReception()
 	if (!m_fFileDownloadRunning) return false;
 
 	m_fFileDownloadError = true;
-	FlushFileBuffers(m_hDestFile);
-	char szStatus[512 + 256];
-	sprintf_s(szStatus, " %ls < %s >", sz_H19, m_szDestFileName); 
-
 	m_fFileDownloadRunning = false;
+	FlushFileBuffers(m_hDestFile);
+	CloseHandle(m_hDestFile);
+	m_hDestFile = INVALID_HANDLE_VALUE;
+	char szStatus[512 + 256];
+	_snprintf_s(szStatus, _countof(szStatus), _TRUNCATE, " %ls < %s >", sz_H19, m_szDestFileName);
 
 	return true;
 }
@@ -3754,13 +3719,19 @@ bool FileTransfer::OfferLocalFileW(LPCWSTR szSrcFileNameW)
 {
 	if (!m_fFTAllowed) return false;
 
-	// Store Unicode path directly
-	wcscpy_s(m_szSrcFileNameW, szSrcFileNameW);
-	// Also store CP_ACP version for legacy code
-	WideCharToMultiByte(CP_ACP, 0, szSrcFileNameW, -1, m_szSrcFileName, sizeof(m_szSrcFileName), NULL, NULL);
-	
+	char srcFileName[_countof(m_szSrcFileName)];
+	if (!szSrcFileNameW || !*szSrcFileNameW ||
+		wcsncpy_s(m_szSrcFileNameW, szSrcFileNameW, _TRUNCATE) != 0 ||
+		!WideCharToMultiByte(CP_ACP, 0, m_szSrcFileNameW, -1, srcFileName, _countof(srcFileName), nullptr, nullptr))
+	{
+		m_szSrcFileNameW[0] = L'\0';
+		m_fFileUploadError = true;
+		SetStatus(sz_H21);
+		return false;
+	}
+
 	// Call legacy ANSI version which will use m_szSrcFileNameW internally
-	return OfferLocalFile(m_szSrcFileName);
+	return OfferLocalFile(srcFileName);
 }
 
 // Legacy ANSI version
@@ -4747,20 +4718,20 @@ void FileTransfer::RenameRemoteFileOrDirectory(LPSTR szCurrentName, LPSTR szNewN
 	if (m_fServerSupportsUnicode)
 	{
 		// Already UTF-8, concatenate directly
-		if (strlen(szCurrentName) + strlen(szNewName) + 2 > sizeof(szMsgContentToSend)) return;
-		sprintf_s(szMsgContentToSend, "%s*%s", szCurrentName, szNewName);
+		if (_snprintf_s(szMsgContentToSend, _countof(szMsgContentToSend), _TRUNCATE, "%s*%s", szCurrentName, szNewName) < 0)
+			return;
 	}
 	else
 	{
 		// Old server: convert UTF-8 -> Unicode -> CP_ACP, then build message
-		if (strlen(szCurrentName) > MAX_PATH || strlen(szNewName) > MAX_PATH) return;
 		char szCurrentACP[MAX_PATH], szNewACP[MAX_PATH];
 		WCHAR szW[MAX_PATH];
-		MultiByteToWideChar(CP_UTF8, 0, szCurrentName, -1, szW, MAX_PATH);
-		WideCharToMultiByte(CP_ACP, 0, szW, -1, szCurrentACP, MAX_PATH, NULL, NULL);
-		MultiByteToWideChar(CP_UTF8, 0, szNewName, -1, szW, MAX_PATH);
-		WideCharToMultiByte(CP_ACP, 0, szW, -1, szNewACP, MAX_PATH, NULL, NULL);
-		sprintf_s(szMsgContentToSend, "%s*%s", szCurrentACP, szNewACP);
+		if (!MultiByteToWideChar(CP_UTF8, 0, szCurrentName, -1, szW, _countof(szW)) ||
+			!WideCharToMultiByte(CP_ACP, 0, szW, -1, szCurrentACP, _countof(szCurrentACP), nullptr, nullptr) ||
+			!MultiByteToWideChar(CP_UTF8, 0, szNewName, -1, szW, _countof(szW)) ||
+			!WideCharToMultiByte(CP_ACP, 0, szW, -1, szNewACP, _countof(szNewACP), nullptr, nullptr) ||
+			_snprintf_s(szMsgContentToSend, _countof(szMsgContentToSend), _TRUNCATE, "%s*%s", szCurrentACP, szNewACP) < 0)
+			return;
 	}
 	
     rfbFileTransferMsg ft;
@@ -4770,6 +4741,7 @@ void FileTransfer::RenameRemoteFileOrDirectory(LPSTR szCurrentName, LPSTR szNewN
 	ft.size = 0;
 	ft.length = Swap32IfLE(strlen(szMsgContentToSend));
 	//adzm 2010-09
+	m_fFileCommandPending = true;
     m_pCC->WriteExactQueue((char *)&ft, sz_rfbFileTransferMsg, rfbFileTransfer);
 	m_pCC->WriteExact((char *)szMsgContentToSend, strlen(szMsgContentToSend));
 	return;
@@ -4825,7 +4797,8 @@ bool FileTransfer::DeleteRemoteFileFeedback(long lSize, UINT nLen)
 
 	wchar_t szDisplayNameW[MAX_PATH * 4] = {};
 	UINT cp = m_fServerSupportsUnicode ? CP_UTF8 : CP_ACP;
-	MultiByteToWideChar(cp, 0, szRemoteName, -1, szDisplayNameW, MAX_PATH * 4);
+	if (!MultiByteToWideChar(cp, 0, szRemoteName, -1, szDisplayNameW, _countof(szDisplayNameW)))
+		szDisplayNameW[0] = L'\0';
 
 	wchar_t szStatusW[MAX_PATH * 4 + 256];
 	bool isDir = IsDirectoryGetIt(szRemoteName, nLen+1);
@@ -4958,36 +4931,31 @@ int FileTransfer::GenerateFileChecksums(HANDLE hFile, char* lpCSBuffer, int nCSB
 }
 
 
+template<typename Char>
+static bool StripDirectoryMarker(Char* name, int capacity)
+{
+	if (!name || capacity < 6)
+		return false;
+	using Traits = std::char_traits<Char>;
+	const Char* end = Traits::find(name, static_cast<size_t>(capacity), Char{});
+	if (!end || end - name < 5 ||
+		name[0] != '[' || name[1] != ' ' || end[-2] != ' ' || end[-1] != ']')
+		return false;
+	const size_t nameLen = end - name - 4;
+	Traits::move(name, name + 2, nameLen);
+	name[nameLen] = Char{};
+	return true;
+}
+
 bool FileTransfer::IsDirectoryGetItW(WCHAR* szName, int size)
 {
-	WCHAR szWork[MAX_PATH];
-	wcscpy_s(szWork, szName);
-	// Check if starts with "[ " (bracket prefix)
-	if (szWork[0] == L'[' && szWork[1] == L' ')
-	{
-		size_t len = wcslen(szWork);
-		if (len > 4) // Must have at least "[ x ]"
-		{
-			wcsncpy_s(szName, size, szWork + 2, len - 3); 
-			szName[len - 4] = L'\0';
-			return true;
-		}
-	}	
-	return false;
+	return StripDirectoryMarker(szName, size);
 }
 
 // Legacy ANSI version
 bool FileTransfer::IsDirectoryGetIt(char* szName, int size)
 {
-	char szWork[MAX_PATH * 3];
-	strcpy_s(szWork, szName);
-	if (szWork[0] == rfbDirPrefix[0] && szWork[1] == rfbDirPrefix[1])
-	{
-		strncpy_s(szName, size, szWork + 2, strlen(szWork) - 3); 
-		szName[strlen(szWork) - 4] = '\0';
-		return true;
-	}	
-	return false;
+	return StripDirectoryMarker(szName, size);
 }
 
 // Called on the dialog thread after the normal permission and drive exchange.
@@ -5559,27 +5527,37 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			// Extract local folder and filename
 			WCHAR szLocalDir[MAX_PATH * 2];
 			WCHAR szFileName[MAX_PATH];
-			wcscpy_s(szLocalDir, szLocalPath);
+			const auto failUpload = [&]() {
+				g_fHeadlessUpload = false;
+				MessageBoxW(hWnd, ViewerText(IDS_UPLOAD_FAILED).c_str(),
+					ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
+				EndDialog(hWnd, FALSE);
+				PostQuitMessage(1);
+				return 0;
+			};
+			if (wcsncpy_s(szLocalDir, szLocalPath, _TRUNCATE) != 0)
+				return failUpload();
 			WCHAR* pSlash = wcsrchr(szLocalDir, L'\\');
+			if (wcsncpy_s(szFileName, pSlash ? pSlash + 1 : szLocalDir, _TRUNCATE) != 0)
+				return failUpload();
 			if (pSlash) {
-				wcscpy_s(szFileName, pSlash + 1);
 				*(pSlash + 1) = L'\0'; // Keep trailing backslash in dir
 			} else {
-				wcscpy_s(szFileName, szLocalPath);
 				szLocalDir[0] = L'.'; szLocalDir[1] = L'\\'; szLocalDir[2] = L'\0';
 			}
 
 			// Extract remote folder (without trailing backslash for creation)
 			WCHAR szRemoteDir[MAX_PATH * 2];
 			WCHAR szRemoteDisplay[MAX_PATH * 2];
-			wcscpy_s(szRemoteDir, szRemotePath);
+			if (wcsncpy_s(szRemoteDir, szRemotePath, _TRUNCATE) != 0 ||
+				wcsncpy_s(szRemoteDisplay, szRemotePath, _TRUNCATE) != 0)
+				return failUpload();
 			pSlash = wcsrchr(szRemoteDir, L'\\');
 			if (pSlash) {
+				szRemoteDisplay[pSlash - szRemoteDir + 1] = L'\0';
 				*pSlash = L'\0'; // Remove backslash for clean dir path
-				swprintf_s(szRemoteDisplay, L"%s\\", szRemoteDir); // Add back for display
 			} else {
 				szRemoteDir[0] = L'\0';
-				wcscpy_s(szRemoteDisplay, szRemotePath);
 			}
 			// Set local path and populate list
 			SetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szLocalDir);
@@ -5870,40 +5848,18 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			ShowWindow(GetDlgItem(_this->hWnd, IDC_ABORT_B), SW_SHOW);
 			ShowWindow(GetDlgItem(_this->hWnd, IDC_ABORT_B2), SW_SHOW);
 
-			// Get first file Unicode from lParam, build UTF-8 path for server
 			_this->m_iFile = _this->m_FilesList.begin();
+			_this->m_fFileCommandPending = true;
+			_this->m_fAbort = false;
+			_this->m_fAborted = false;
+			_this->m_fUserAbortedFileTransfer = false;
+			char szDstFileUTF8[MAX_PATH * 3];
+			if (!_this->BuildRemoteDownloadPath(*_this->m_iFile, szDstFileUTF8) ||
+				!_this->RequestRemoteFile(szDstFileUTF8))
 			{
-				LVITEMW ItemW0;
-				memset(&ItemW0, 0, sizeof(ItemW0));
-				ItemW0.mask = LVIF_PARAM;
-				ItemW0.iItem = *_this->m_iFile;
-				SendMessageW(hWndRemoteList, LVM_GETITEMW, 0, (LPARAM)&ItemW0);
-				std::wstring* pNameW0 = reinterpret_cast<std::wstring*>(ItemW0.lParam & ~(LPARAM)FT_LPARAM_UNREADABLE);
-
-				// Check display text to determine if it's a directory (shown as "[ name ]")
-				bool bIsDir0 = false;
-				{ WCHAR _disp0[MAX_PATH+4] = {0}; LVITEMW _di0; memset(&_di0,0,sizeof(_di0));
-				  _di0.mask=LVIF_TEXT; _di0.iItem=*_this->m_iFile; _di0.pszText=_disp0; _di0.cchTextMax=MAX_PATH+4;
-				  SendMessageW(hWndRemoteList, LVM_GETITEMTEXTW, *_this->m_iFile, (LPARAM)&_di0);
-				  if (_disp0[0]==L'[' && _disp0[1]==L' ') bIsDir0=true; }
-
-				WCHAR szDstFileW[MAX_PATH * 4];
-				GetDlgItemTextW(hWnd, IDC_CURR_REMOTE, szDstFileW, MAX_PATH * 4);
-				if (!wcslen(szDstFileW)) break;
-				if (pNameW0)
-				{
-					if (bIsDir0) { wcscat_s(szDstFileW, L"[ "); wcscat_s(szDstFileW, pNameW0->c_str()); wcscat_s(szDstFileW, L" ]"); }
-					else wcscat_s(szDstFileW, pNameW0->c_str());
-				}
-
-				char szDstFileUTF8[MAX_PATH * 3];
-				WideCharToMultiByte(CP_UTF8, 0, szDstFileW, -1, szDstFileUTF8, MAX_PATH * 3, NULL, NULL);
-
-				_this->m_fFileCommandPending = true;
-				_this->m_fAbort = false;
-				_this->m_fAborted = false;
-				_this->m_fUserAbortedFileTransfer = false;
-				_this->RequestRemoteFile(szDstFileUTF8);
+				++_this->m_nFilesTransfered;
+				++_this->m_batchSkipped;
+				_this->RequestNextFile();
 			}
 			}
 			} 
@@ -6200,8 +6156,8 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 
 			wchar_t szMes[MAX_PATH * 4 + 96];
 			WCHAR szCurrLocalW[MAX_PATH * 4];
-			GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szCurrLocalW, MAX_PATH * 4);
-			if (!wcslen(szCurrLocalW)) break;
+			const int pathLen = GetDlgItemTextW(hWnd, IDC_CURR_LOCAL, szCurrLocalW, _countof(szCurrLocalW));
+			if (!pathLen || pathLen >= _countof(szCurrLocalW) - 1) break;
 
 			nCount = ListView_GetItemCount(hWndLocalList);
 			for (int nSelected = 0; nSelected < nCount; nSelected++)
@@ -6217,9 +6173,11 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 					if (!pNameW) break;
 					const WCHAR* szSelW = pNameW->c_str();
 					WCHAR szSelW_copy[MAX_PATH * 4];
-					wcscpy_s(szSelW_copy, szSelW);
-					_this->IsDirectoryGetItW(szSelW_copy, MAX_PATH * 4);
-					wcscpy_s(_this->m_szFTParam, szSelW_copy);
+					if (wcsncpy_s(szSelW_copy, szSelW, _TRUNCATE) != 0)
+						break;
+					_this->IsDirectoryGetItW(szSelW_copy, _countof(szSelW_copy));
+					if (wcsncpy_s(_this->m_szFTParam, szSelW_copy, _TRUNCATE) != 0)
+						break;
 					_this->m_szFTParamW[0] = L'\0';
 					_this->DoFTParamDialog(sz_M3, sz_M4);
 					if (_this->m_szFTParamW[0] == L'\0' || (wcslen(szCurrLocalW) + wcslen(_this->m_szFTParamW)) > MAX_PATH * 4 - 2)
@@ -6234,10 +6192,9 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 						break;
 					}
 					WCHAR szOldPathW[MAX_PATH * 4], szNewPathW[MAX_PATH * 4];
-					wcscpy_s(szOldPathW, szCurrLocalW);
-					wcscat_s(szOldPathW, szSelW);
-					wcscpy_s(szNewPathW, szCurrLocalW);
-					wcscat_s(szNewPathW, _this->m_szFTParamW);
+					if (_snwprintf_s(szOldPathW, _countof(szOldPathW), _TRUNCATE, L"%s%s", szCurrLocalW, szSelW) < 0 ||
+						_snwprintf_s(szNewPathW, _countof(szNewPathW), _TRUNCATE, L"%s%s", szCurrLocalW, _this->m_szFTParamW) < 0)
+						break;
 					if (!MoveFileW(szOldPathW, szNewPathW))
 					{
 						_snwprintf_s(szMes, MAX_PATH * 4 + 96, _TRUNCATE, L"%s < %s >", sz_M5, szOldPathW);
@@ -6263,8 +6220,8 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 			}
 
 			WCHAR szCurrRemoteW[MAX_PATH * 4];
-			GetDlgItemTextW(hWnd, IDC_CURR_REMOTE, szCurrRemoteW, MAX_PATH * 4);
-			if (!wcslen(szCurrRemoteW)) break;
+			const int pathLen = GetDlgItemTextW(hWnd, IDC_CURR_REMOTE, szCurrRemoteW, _countof(szCurrRemoteW));
+			if (!pathLen || pathLen >= _countof(szCurrRemoteW) - 1) break;
 
 			nCount = ListView_GetItemCount(hWndRemoteList);
 			for (int nSel = 0; nSel < nCount; nSel++)
@@ -6280,9 +6237,11 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 					if (!pNameW) break;
 					const WCHAR* szSelW = pNameW->c_str();
 					WCHAR szSelW_copy[MAX_PATH * 4];
-					wcscpy_s(szSelW_copy, szSelW);
-					_this->IsDirectoryGetItW(szSelW_copy, MAX_PATH * 4);
-					wcscpy_s(_this->m_szFTParam, szSelW_copy);
+					if (wcsncpy_s(szSelW_copy, szSelW, _TRUNCATE) != 0)
+						break;
+					_this->IsDirectoryGetItW(szSelW_copy, _countof(szSelW_copy));
+					if (wcsncpy_s(_this->m_szFTParam, szSelW_copy, _TRUNCATE) != 0)
+						break;
 					_this->m_szFTParamW[0] = L'\0';
 					_this->DoFTParamDialog(sz_M3, sz_M4);
 					if (_this->m_szFTParamW[0] == L'\0'
@@ -6300,14 +6259,13 @@ BOOL CALLBACK FileTransfer::FileTransferDlgProc(  HWND hWnd,  UINT uMsg,  WPARAM
 						break;
 					}
 					WCHAR szOldPathW[MAX_PATH * 4], szNewPathW[MAX_PATH * 4];
-					wcscpy_s(szOldPathW, szCurrRemoteW);
-					wcscat_s(szOldPathW, szSelW);
-					wcscpy_s(szNewPathW, szCurrRemoteW);
-					wcscat_s(szNewPathW, _this->m_szFTParamW);
+					if (_snwprintf_s(szOldPathW, _countof(szOldPathW), _TRUNCATE, L"%s%s", szCurrRemoteW, szSelW) < 0 ||
+						_snwprintf_s(szNewPathW, _countof(szNewPathW), _TRUNCATE, L"%s%s", szCurrRemoteW, _this->m_szFTParamW) < 0)
+						break;
 					char szOldPathUTF8[MAX_PATH * 3], szNewPathUTF8[MAX_PATH * 3];
-					WideCharToMultiByte(CP_UTF8, 0, szOldPathW, -1, szOldPathUTF8, MAX_PATH * 3, NULL, NULL);
-					WideCharToMultiByte(CP_UTF8, 0, szNewPathW, -1, szNewPathUTF8, MAX_PATH * 3, NULL, NULL);
-					_this->m_fFileCommandPending = true;
+					if (!WideCharToMultiByte(CP_UTF8, 0, szOldPathW, -1, szOldPathUTF8, _countof(szOldPathUTF8), nullptr, nullptr) ||
+						!WideCharToMultiByte(CP_UTF8, 0, szNewPathW, -1, szNewPathUTF8, _countof(szNewPathUTF8), nullptr, nullptr))
+						break;
 					_this->RenameRemoteFileOrDirectory(szOldPathUTF8, szNewPathUTF8);
 				}
 			}
@@ -6952,6 +6910,14 @@ void FileTransfer::DoUploadFile(LPCWSTR szLocalPath, LPCWSTR szRemotePath)
 		return;
 	}
 
+	WCHAR szRemoteDir[MAX_PATH * 2];
+	if (wcsncpy_s(szRemoteDir, szRemotePath, _TRUNCATE) != 0) {
+		g_fHeadlessUpload = false;
+		MessageBoxW(NULL, ViewerText(IDS_UPLOAD_FAILED).c_str(),
+			ViewerText(IDS_UPLOAD_ERROR).c_str(), MB_OK | MB_ICONERROR);
+		return;
+	}
+
 	// Verify the local file exists
 	if (GetFileAttributesW(szLocalPath) == INVALID_FILE_ATTRIBUTES) {
 		g_fHeadlessUpload = false;
@@ -6992,8 +6958,6 @@ void FileTransfer::DoUploadFile(LPCWSTR szLocalPath, LPCWSTR szRemotePath)
 	}
 
 	// Ensure remote directory exists (extract parent directory from full file path)
-	WCHAR szRemoteDir[MAX_PATH * 2];
-	wcscpy_s(szRemoteDir, szRemotePath);
 	WCHAR* pLastSlash = wcsrchr(szRemoteDir, L'\\');
 	if (pLastSlash != NULL)
 	{
@@ -7188,7 +7152,7 @@ int CALLBACK FileTransfer::ListViewLocalCompareProc(LPARAM lParam1, LPARAM lPara
 	int iResult=0;
 	bool bSortDirection = true;
 	bool bRemoteList = false;
-	TCHAR szBuf1[255], szBuf2[255];
+	TCHAR szBuf1[255] = {}, szBuf2[255] = {};
 
 	if (lParamSort < 0)
 	{
@@ -7204,8 +7168,9 @@ int CALLBACK FileTransfer::ListViewLocalCompareProc(LPARAM lParam1, LPARAM lPara
 	
 	HWND hWndList = GetDlgItem(hFTWnd, bRemoteList ? IDC_REMOTE_FILELIST : IDC_LOCAL_FILELIST);
 
-	ListView_GetItemText(hWndList, lParam1, lParamSort, szBuf1, sizeof(szBuf1));
-    ListView_GetItemText(hWndList, lParam2, lParamSort, szBuf2, sizeof(szBuf2));
+	const int column = static_cast<int>(lParamSort);
+	ListView_GetItemText(hWndList, lParam1, column, szBuf1, _countof(szBuf1));
+	ListView_GetItemText(hWndList, lParam2, column, szBuf2, _countof(szBuf2));
 
 	switch(lParamSort)
 	{

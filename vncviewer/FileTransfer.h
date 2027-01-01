@@ -194,7 +194,8 @@ public:
 	void AddFileToFileList(HWND hWnd, int nListId, WIN32_FIND_DATA& fd, bool fLocalSide, const WCHAR* pszUnicodeFileName = NULL);
 	void RequestRemoteDirectoryContent(HWND hWnd, LPCWSTR szPath);
 	void RequestRemoteDrives();
-	void RequestRemoteFile(LPSTR szRemoteFileName);
+	bool BuildRemoteDownloadPath(int index, char (&szDstFileUTF8)[MAX_PATH * 3]);
+	bool RequestRemoteFile(LPCSTR szRemoteFileName);
 	bool OfferLocalFileW(LPCWSTR szSrcFileNameW);
 	bool OfferLocalFile(LPSTR szSrcFileName);
 	int  ZipPossibleDirectory(LPSTR szSrcFileName);
