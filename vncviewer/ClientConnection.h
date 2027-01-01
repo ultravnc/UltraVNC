@@ -380,7 +380,7 @@ private:
 	CTitleBar TitleBar; //Added by: Lars Werner (http://lars.werner.no)
 
 	//SINGLE WINDOW
-	void ReadNewFBSize(rfbFramebufferUpdateRectHeader *pfburh);
+	void ResizeFramebuffer(const rfbRectangle& rect);
 	void SendMonitorSizes();
 
 	// Caching

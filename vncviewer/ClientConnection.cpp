@@ -6921,7 +6921,8 @@ inline void ClientConnection::ReadScreenUpdate()
 		if (surh.encoding == rfbEncodingNewFBSize)
 		{
 			m_pendingFormatChange = true;
-			ReadNewFBSize(&surh);
+			ResizeFramebuffer(surh.r);
+			SendFullFramebufferUpdateRequest(false);
 			continue;
 		}
 
@@ -6950,42 +6951,43 @@ inline void ClientConnection::ReadScreenUpdate()
 		if (surh.encoding == rfbEncodingExtDesktopSize)
 		{
 			ExtDesktop = true;
-			rfbExtDesktopSizeMsg edsHdr;
+			rfbExtDesktopSizeMsg edsHdr{};
 			ReadExact((char*)&edsHdr, sz_rfbExtDesktopSizeMsg);
-			rfbExtDesktopScreen eds;
+			rfbExtDesktopScreen eds{};
 			for (int i = 0; i < edsHdr.numberOfScreens; i++) {
 				ReadExact((char*)&eds, sz_rfbExtDesktopScreen);
 			}
-			if (edsHdr.numberOfScreens == 1 && m_opts->m_GNOME) {
-				int height = Swap16IfLE(eds.height);
-				offsetXExtSDisplay = Swap16IfLE(eds.x) / m_nServerScale;
-				offsetYExtSDisplay = Swap16IfLE(eds.y) / m_nServerScale;
-				widthExtSDisplay = Swap16IfLE(eds.width) / m_nServerScale;
-				heightExtSDisplay = Swap16IfLE(eds.height) / m_nServerScale;
-				if (m_si.framebufferWidth != widthExtSDisplay && m_si.framebufferHeight != heightExtSDisplay)
-				{
-					{
-						omni_mutex_lock l(m_bitmapdcMutex);
-						ClearCache();
-						m_si.framebufferWidth = widthExtSDisplay;
-						m_si.framebufferHeight = heightExtSDisplay;
-						checkParemeters();
-						Createdib();
+			const bool resizeRejected = surh.r.x == rfbExtDesktopSize_ClientRequestedChange &&
+				surh.r.y != rfbExtDesktopSize_Success;
+			const bool useGnomeViewport = m_opts->m_GNOME && edsHdr.numberOfScreens == 1;
+			// UltraVNC announces resize support with the capture size, not necessarily the streamed size.
+			const bool reportsFramebufferSize = !new_ultra_server || useGnomeViewport;
+			bool resized = false;
+			if (!resizeRejected && reportsFramebufferSize) {
+				if (m_nServerScale <= 0)
+					throw ErrorException(L"Invalid framebuffer resize dimensions.");
+
+				resized = m_si.framebufferWidth != surh.r.w / m_nServerScale ||
+					m_si.framebufferHeight != surh.r.h / m_nServerScale;
+				if (resized) {
+					if (useGnomeViewport) {
+						offsetXExtSDisplay = Swap16IfLE(eds.x) / m_nServerScale;
+						offsetYExtSDisplay = Swap16IfLE(eds.y) / m_nServerScale;
+						widthExtSDisplay = Swap16IfLE(eds.width) / m_nServerScale;
+						heightExtSDisplay = Swap16IfLE(eds.height) / m_nServerScale;
+						extSDisplay = true;
 					}
-				m_pendingScaleChange = true;
-				m_pendingFormatChange = true;
-
-				extSDisplay = true;
-				SizeWindow();
-				InvalidateRect(m_hwndcn, NULL, TRUE);
-				RealiseFullScreenMode();
-				ScrollScreen(offsetXExtSDisplay, offsetYExtSDisplay, true);
-
-				SendAppropriateFramebufferUpdateRequest(false);
+					ResizeFramebuffer(surh.r);
+					if (useGnomeViewport)
+						ScrollScreen(offsetXExtSDisplay, offsetYExtSDisplay, true);
 				}
 			}
-			if (!m_opts->m_GNOME)
+			if (!m_opts->m_GNOME && (!resized || m_opts->m_ChangeServerRes))
 				SendMonitorSizes();
+			if (resized) {
+				SendAppropriateFramebufferUpdateRequest(false);
+				bSentUpdateRequest = true;
+			}
 			continue;
 		}
 
@@ -8472,23 +8474,19 @@ void ClientConnection::CheckFileChunkBufferSize(UINT bufsize)
 	vnclog.Print(4, _T("m_filechunkbufsize expanded to %d\n"), m_filechunkbufsize);
 }
 
-// Processing NewFBSize pseudo-rectangle. Create new framebuffer of
-// the size specified in pfburh->r.w and pfburh->r.h, and change the
-// window size correspondingly.
-//
-void ClientConnection::ReadNewFBSize(rfbFramebufferUpdateRectHeader *pfburh)
+void ClientConnection::ResizeFramebuffer(const rfbRectangle& rect)
 {
 	{omni_mutex_lock l(m_bitmapdcMutex);
 	ClearCache();
 	m_fScalingDone = false;
 
-	if (m_nServerScale <= 0 || !ViewerBounds::framebuffer(pfburh->r.w / m_nServerScale,
-		pfburh->r.h / m_nServerScale, m_myFormat.bitsPerPixel / 8)) { // a screensize > 20 000 is not possible with current OS
+	if (m_nServerScale <= 0 || !ViewerBounds::framebuffer(rect.w / m_nServerScale,
+		rect.h / m_nServerScale, m_myFormat.bitsPerPixel / 8)) { // a screensize > 20 000 is not possible with current OS
 		throw ErrorException(L"Invalid framebuffer resize dimensions.");
 	}
 
-	m_si.framebufferWidth = pfburh->r.w / m_nServerScale;
-	m_si.framebufferHeight = pfburh->r.h / m_nServerScale;
+	m_si.framebufferWidth = rect.w / m_nServerScale;
+	m_si.framebufferHeight = rect.h / m_nServerScale;
 
 	Createdib();
 	m_pendingScaleChange = true;
@@ -8498,7 +8496,6 @@ void ClientConnection::ReadNewFBSize(rfbFramebufferUpdateRectHeader *pfburh)
 	SizeWindow(true, m_opts->m_SaveSize && m_opts->m_Directx);
 	InvalidateRect(m_hwndcn, NULL, TRUE);
 	RealiseFullScreenMode();
-	SendFullFramebufferUpdateRequest(false);
 }
 
 void ClientConnection::SendMonitorSizes()
