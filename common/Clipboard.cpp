@@ -623,7 +623,7 @@ bool ClipboardData::Decode(ExtendedClipboardDataMessage& message)
 	return offset == decoded.size();
 }
 
-bool ClipboardData::Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extendedClipboardDataMessage, const DWORD* expectedSequence)
+bool ClipboardData::Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extendedClipboardDataMessage, const DWORD* expectedSequence, DWORD* restoredSequence)
 {
 	if (extendedClipboardDataMessage.GetRemainingLength() <= 0) {
 		// no data beyond the flags
@@ -671,6 +671,10 @@ bool ClipboardData::Restore(HWND hwndOwner, ExtendedClipboardDataMessage& extend
 					handles[i] = NULL;
 			}
 		}
+		// Capture the successful new sequence while still owning the open
+		// clipboard, never a racing subsequent local update after close.
+		if (success && restoredSequence)
+			*restoredSequence = GetClipboardSequenceNumber();
 	}
 	for (int i = 0; i < 4; ++i)
 		if (handles[i])
