@@ -96,6 +96,7 @@ void ClientConnection::UpdateRemoteClipboard(CARD32 overrideFlags)
 	if (m_clipboard.settings.m_bSupportsEx) {
 		ClipboardData newClipboard;
 
+		const DWORD loadedSequence = GetClipboardSequenceNumber();
 		if (newClipboard.Load(NULL, true)) {
 			m_clipboardLocalRetry = false;
 			if (m_clipboard.m_hasExtendedCRC && newClipboard.ExtendedCRC() == m_clipboard.m_extendedCRC && overrideFlags == 0) {
@@ -119,6 +120,11 @@ void ClientConnection::UpdateRemoteClipboard(CARD32 overrideFlags)
 				WriteExactQueue((char*)&message, sz_rfbClientCutTextMsg, rfbClientCutText);
 				WriteExact((char*)(m_clipboard.extendedClipboardDataMessage.GetData()), m_clipboard.extendedClipboardDataMessage.GetDataLength());
 			
+				// A normal text sync already precedes the key on the same socket.
+				if (!overrideFlags && !(newClipboard.Formats() & clipDIB) &&
+					m_clipboard.extendedClipboardDataMessage.HasFlag(clipText) &&
+					GetClipboardSequenceNumber() == loadedSequence)
+					m_sentSequence = loadedSequence;
 				vnclog.Print(6, _T("Sent extended clipboard\n"));
 			}
 
@@ -332,6 +338,7 @@ void ClientConnection::ScheduleClipboardRetry()
 
 void ClientConnection::CancelClipboardRetry()
 {
+	CancelContentPaste();
 	omni_mutex_lock l(m_clipMutex);
 	KillTimer(m_hwndcn, ClipboardRetryTimer);
 	m_clipboardLocalRetry = false;
