@@ -449,6 +449,18 @@ private:
 
 	// ClientConnectionClipboard.cpp
 	void ProcessLocalClipboardChange();
+	bool StartContentPaste();
+	bool HandlePasteRequest(CARD32 flags);
+	void CancelContentPaste();
+	void SendPastePacket(ExtendedClipboardDataMessage& packet);
+	static constexpr UINT_PTR ContentPasteTimer = 1018;
+	// Protected by m_clipMutex. Never queue clipboard bytes across focus changes.
+	DWORD m_pasteSequence = 0;
+	DWORD m_pasteStarted = 0;
+	CARD32 m_pasteFormats = 0;
+	DWORD m_remoteSequence = 0;
+	DWORD m_sentSequence = 0;
+	bool m_eatPasteKey = false; // UI thread only
 	// adzm - 2010-07 - Extended clipboard
 	void UpdateRemoteClipboard(CARD32 overrideFlags = 0);
 	void UpdateRemoteClipboardCaps(bool bSavePreferences = false);

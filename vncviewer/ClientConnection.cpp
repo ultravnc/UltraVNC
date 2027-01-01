@@ -5815,6 +5815,121 @@ ClientConnection::SendPointerEvent(int x, int y, int buttonMask)
 	}
 }
 
+// Ctrl+V is an explicit paste, not permission to upload every screenshot.
+// Use the peer's normal Notify -> Request -> Provide exchange even when
+// its unsolicited DIB limit is zero. Never send V ahead of the payload.
+void ClientConnection::SendPastePacket(ExtendedClipboardDataMessage& packet)
+{
+	rfbClientCutTextMsg header = {};
+	header.type = rfbClientCutText;
+	header.length = Swap32IfLE(-packet.GetDataLength());
+	WriteExactQueue((char*)&header, sz_rfbClientCutTextMsg, rfbClientCutText);
+	WriteExact((char*)packet.GetData(), packet.GetDataLength());
+}
+
+void ClientConnection::CancelContentPaste()
+{
+	omni_mutex_lock lock(m_clipMutex);
+	if (m_hwndcn)
+		KillTimer(m_hwndcn, ContentPasteTimer);
+	m_pasteFormats = 0;
+}
+
+bool ClientConnection::StartContentPaste()
+{
+	omni_mutex_lock lock(m_clipMutex);
+	const DWORD seq = GetClipboardSequenceNumber();
+	const auto& settings = m_clipboard.settings;
+	const CARD32 caps = settings.m_remoteCaps;
+	if (!m_running || m_opts->m_ViewOnly || m_opts->m_DisableClipboard ||
+		!settings.m_bSupportsEx || !(caps & clipNotify) || !(caps & clipProvide) ||
+		!seq || seq == m_remoteSequence || seq == m_sentSequence ||
+		GetClipboardOwner() == m_hwndcn || IsClipboardFormatAvailable(CF_HDROP) ||
+		(m_pFileTransfer && seq == m_pFileTransfer->ignoreSequence))
+		return false;
+	CARD32 formats = 0;
+	if (IsClipboardFormatAvailable(CF_UNICODETEXT) && settings.m_nLimitText > 0)
+		formats |= clipText;
+	if (IsClipboardFormatAvailable(ClipboardSettings::formatDIB))
+		formats |= clipDIB;
+	formats &= caps & settings.m_myCaps;
+	if (!formats)
+		return false;
+	if ((m_pFileTransfer && (m_pFileTransfer->m_fFileTransferRunning ||
+		m_pFileTransfer->m_fFileUploadRunning || m_pFileTransfer->m_fFileDownloadRunning)) ||
+		!SetTimer(m_hwndcn, ContentPasteTimer, 3000, NULL)) {
+		MessageBeep(MB_ICONWARNING);
+		return true;
+	}
+	m_pasteSequence = seq;
+	m_pasteStarted = GetTickCount();
+	m_pasteFormats = formats;
+	try {
+		ExtendedClipboardDataMessage offer;
+		offer.AddFlag(clipNotify | formats);
+		SendPastePacket(offer);
+	} catch (...) {
+		m_pasteFormats = 0;
+		KillTimer(m_hwndcn, ContentPasteTimer);
+		PostMessage(m_hwndMain, WM_CLOSE, reconnectcounter, 1);
+	}
+	return true;
+}
+
+bool ClientConnection::HandlePasteRequest(CARD32 flags)
+{
+	if (!(flags & clipRequest))
+		return false;
+	omni_mutex_lock lock(m_clipMutex);
+	const CARD32 formats = flags & m_pasteFormats;
+	if (!formats)
+		return false;
+	m_pasteFormats = 0;
+	KillTimer(m_hwndcn, ContentPasteTimer);
+	auto current = [this]() {
+		const HWND focus = GetFocus();
+		return m_running && !m_opts->m_ViewOnly && !m_opts->m_DisableClipboard &&
+			(focus == m_hwndMain || focus == m_hwndcn) &&
+			GetTickCount() - m_pasteStarted < 3000 &&
+			GetClipboardSequenceNumber() == m_pasteSequence &&
+			!(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
+			!(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
+			(!m_pFileTransfer || (!m_pFileTransfer->m_fFileTransferRunning &&
+			 !m_pFileTransfer->m_fFileUploadRunning && !m_pFileTransfer->m_fFileDownloadRunning));
+	};
+	if (!current())
+		return true;
+	try {
+		ClipboardData data;
+		Clipboard outgoing(m_clipboard.settings.m_myCaps);
+		outgoing.settings = m_clipboard.settings;
+		if (!data.Load(NULL, true) || !current() ||
+			!outgoing.UpdateExtended(data, clipRequest | formats) ||
+			!outgoing.m_bNeedToProvide ||
+			(outgoing.extendedClipboardDataMessage.GetFlags() & formats) != formats) {
+			MessageBeep(MB_ICONWARNING);
+			return true;
+		}
+		if (!current()) return true;
+		SendPastePacket(outgoing.extendedClipboardDataMessage);
+		if (GetClipboardSequenceNumber() != m_pasteSequence ||
+			(GetFocus() != m_hwndMain && GetFocus() != m_hwndcn)) return true;
+		m_sentSequence = m_pasteSequence;
+		// Ctrl may already have been released during the network round trip.
+		const bool addCtrl = !(GetKeyState(VK_CONTROL) & 0x8000);
+		if (addCtrl) SendKeyEvent(XK_Control_L, true);
+		SendKeyEvent('v', true);
+		SendKeyEvent('v', false);
+		if (addCtrl) SendKeyEvent(XK_Control_L, false);
+		FlushWriteQueue(true, 5);
+	} catch (const std::bad_alloc&) {
+		MessageBeep(MB_ICONWARNING);
+	} catch (...) {
+		PostMessage(m_hwndMain, WM_CLOSE, reconnectcounter, 1);
+	}
+	return true;
+}
+
 //
 // ProcessKeyEvent
 //
@@ -5871,6 +5986,21 @@ inline void ClientConnection::ProcessKeyEvent(int virtKey, DWORD keyData)
             (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
             !(GetKeyState(VK_SHIFT) & 0x8000) && IsClipboardFormatAvailable(CF_HDROP)) {
             m_pFileTransfer->pasteKeySequence = GetClipboardSequenceNumber();
+            return;
+        }
+    }
+
+    if (virtKey == 'V' && m_eatPasteKey) {
+        if (!down) m_eatPasteKey = false;
+        return;
+    }
+    if (down && !(keyData & (1UL << 30))) {
+        CancelContentPaste();
+        if (virtKey == 'V' && (GetKeyState(VK_CONTROL) & 0x8000) &&
+            !(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
+            !(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
+            StartContentPaste()) {
+            m_eatPasteKey = true;
             return;
         }
     }
@@ -6339,6 +6469,11 @@ void* ClientConnection::run_undetached(void* arg) {
 	RealiseFullScreenMode();
 	if (!InFullScreenMode()) SizeWindow(false);
 
+	{
+		omni_mutex_lock lock(m_clipMutex);
+		m_remoteSequence = GetClipboardSequenceNumber();
+		m_sentSequence = 0;
+	}
 	m_running = true;
 	UpdateWindow(m_hwndcn);
 
@@ -7578,6 +7713,8 @@ void ClientConnection::ReadServerCutText()
 					omni_mutex_lock l(m_clipMutex);
 					m_clipboard.settings.HandleCapsPacket(extendedClipboardDataMessage);
 					m_clipboard.m_hasExtendedCRC = false;
+					m_pasteFormats = 0;
+					m_sentSequence = 0;
 					m_clipboard.ResetTransferState();
 
 					//adzm 2010-09
@@ -7594,7 +7731,9 @@ void ClientConnection::ReadServerCutText()
 							ClipboardData newClipboard;
 							m_clipboardRetryData.clear();
 							m_clipboardLocalRetry = false;
+							m_pasteFormats = 0;
 							DWORD sequence = GetClipboardSequenceNumber();
+							m_remoteSequence = sequence;
 							if (newClipboard.Restore(m_hwndcn, extendedClipboardDataMessage)) {
 								vnclog.Print(6, _T("Successfuly restored new clipboard data\n"));
 								m_clipboard.AcceptRemoteData(newClipboard);
@@ -7621,6 +7760,8 @@ void ClientConnection::ReadServerCutText()
 						omni_mutex_lock l(m_clipMutex);
 						m_clipboardRetryData.clear();
 						m_clipboardLocalRetry = false;
+						m_remoteSequence = GetClipboardSequenceNumber();
+						m_pasteFormats = 0;
 						m_clipboard.m_notifiedRemoteFormats = formats;
 						m_clipboard.m_requestedRemoteFormats = 0;
 					}
@@ -9744,6 +9885,7 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 
 					// adzm - 2010-07 - Extended clipboard
 					case ID_ENABLE_CLIPBOARD:
+						_this->CancelContentPaste();
 						_this->m_opts->m_DisableClipboard = !_this->m_opts->m_DisableClipboard;
 						_this->UpdateRemoteClipboardCaps();
 
@@ -9833,6 +9975,8 @@ LRESULT CALLBACK ClientConnection::WndProc(HWND hwnd, UINT iMsg, WPARAM wParam, 
 					return 0;
 
 				case WM_KILLFOCUS:
+					_this->CancelContentPaste();
+					_this->m_eatPasteKey = false;
 					if (_this->m_pFileTransfer) _this->m_pFileTransfer->pasteKeySequence = 0;
 					if (!_this->m_running) return 0;
 					if (_this->InFullScreenMode()  && !_this->m_pFileTransfer->m_fFileTransferRunning && !_this->m_pTextChat->m_fTextChatRunning && !_this->m_fOptionsOpen) {
@@ -10539,7 +10683,8 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 				_this->UpdateRemoteClipboardCaps();
 				return 0;
 			case WM_UPDATEREMOTECLIPBOARD:
-				_this->UpdateRemoteClipboard(wParam);
+				if (!_this->HandlePasteRequest((CARD32)wParam))
+					_this->UpdateRemoteClipboard(wParam);
 				return 0;
 			case WM_REQUESTREMOTECLIPBOARD:
 				_this->RequestRemoteClipboard((CARD32)wParam, true);
@@ -10569,6 +10714,15 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 				return 0;
 
 			case WM_TIMER:
+				if (wParam == ContentPasteTimer) {
+					omni_mutex_lock lock(_this->m_clipMutex);
+					if (!_this->m_pasteFormats || GetTickCount() - _this->m_pasteStarted >= 3000) {
+						KillTimer(hwnd, ContentPasteTimer);
+						if (_this->m_pasteFormats) MessageBeep(MB_ICONWARNING);
+						_this->m_pasteFormats = 0;
+					}
+					return 0;
+				}
 				if (wParam == ClipboardRetryTimer) {
 					_this->RetryClipboard();
 					return 0;
@@ -10653,6 +10807,7 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 			case WM_MOUSEMOVE:
 			{
 				_this->processIdleTimer(hwnd);
+				if (iMsg != WM_MOUSEMOVE) _this->CancelContentPaste();
 				if (_this->m_SWselect) { return 0; }
 				if (!_this->m_running) return 0;
 				//					if (GetFocus() != hwnd) return 0;
@@ -10745,6 +10900,8 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 
 				// Cacnel modifiers when we lose focus
 			case WM_KILLFOCUS:
+					_this->CancelContentPaste();
+					_this->m_eatPasteKey = false;
 					if (_this->m_pFileTransfer) _this->m_pFileTransfer->pasteKeySequence = 0;
 				{
 					if (!_this->m_running) return 0;
