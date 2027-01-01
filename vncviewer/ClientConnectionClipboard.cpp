@@ -376,7 +376,8 @@ void ClientConnection::RetryClipboard()
 					message.EnsureBufferLength((int)m_clipboardRetryData.size(), false);
 					memcpy(message.GetBuffer(), m_clipboardRetryData.data(), m_clipboardRetryData.size());
 					ClipboardData data;
-					if (message.SetReceivedLength((int)m_clipboardRetryData.size()) && data.Restore(m_hwndcn, message, &m_clipboardRetrySequence)) {
+					if (message.SetReceivedLength((int)m_clipboardRetryData.size()) && data.Restore(m_hwndcn, message, &m_clipboardRetrySequence, &m_remoteSequence)) {
+						m_pasteFormats = 0;
 						m_clipboard.AcceptRemoteData(data);
 						m_clipboardRetryData.clear();
 					} else {

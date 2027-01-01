@@ -5817,7 +5817,8 @@ ClientConnection::SendPointerEvent(int x, int y, int buttonMask)
 
 // Ctrl+V is an explicit paste, not permission to upload every screenshot.
 // Use the peer's normal Notify -> Request -> Provide exchange even when
-// its unsolicited DIB limit is zero. Never send V ahead of the payload.
+// its unsolicited DIB limit is zero. Eager peers receive data before V;
+// lazy peers receive V after the bounded wait and request data on demand.
 void ClientConnection::SendPastePacket(ExtendedClipboardDataMessage& packet)
 {
 	rfbClientCutTextMsg header = {};
@@ -5843,7 +5844,7 @@ bool ClientConnection::StartContentPaste()
 	const CARD32 caps = settings.m_remoteCaps;
 	if (!m_running || m_opts->m_ViewOnly || m_opts->m_DisableClipboard ||
 		!settings.m_bSupportsEx || !(caps & clipNotify) || !(caps & clipProvide) ||
-		!seq || seq == m_remoteSequence || seq == m_sentSequence ||
+		!seq || seq == m_initialClipboardSequence || seq == m_remoteSequence || seq == m_sentSequence ||
 		GetClipboardOwner() == m_hwndcn || IsClipboardFormatAvailable(CF_HDROP) ||
 		(m_pFileTransfer && seq == m_pFileTransfer->ignoreSequence))
 		return false;
@@ -5857,10 +5858,8 @@ bool ClientConnection::StartContentPaste()
 		return false;
 	if ((m_pFileTransfer && (m_pFileTransfer->m_fFileTransferRunning ||
 		m_pFileTransfer->m_fFileUploadRunning || m_pFileTransfer->m_fFileDownloadRunning)) ||
-		!SetTimer(m_hwndcn, ContentPasteTimer, 3000, NULL)) {
-		MessageBeep(MB_ICONWARNING);
-		return true;
-	}
+		!SetTimer(m_hwndcn, ContentPasteTimer, ContentPasteTimeoutMs, NULL))
+		return false;
 	m_pasteSequence = seq;
 	m_pasteStarted = GetTickCount();
 	m_pasteFormats = formats;
@@ -5876,6 +5875,50 @@ bool ClientConnection::StartContentPaste()
 	return true;
 }
 
+bool ClientConnection::IsContentPasteCurrent() const
+{
+	const HWND focus = GetFocus();
+	return m_running && !m_opts->m_ViewOnly && !m_opts->m_DisableClipboard &&
+		(focus == m_hwndMain || focus == m_hwndcn) &&
+		GetClipboardSequenceNumber() == m_pasteSequence &&
+		!(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
+		!(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
+		(!m_pFileTransfer || (!m_pFileTransfer->m_fFileTransferRunning &&
+		 !m_pFileTransfer->m_fFileUploadRunning && !m_pFileTransfer->m_fFileDownloadRunning));
+}
+
+void ClientConnection::SendPasteKeystroke()
+{
+	// Ctrl may already have been released during the network round trip.
+	const bool addCtrl = !(GetKeyState(VK_CONTROL) & 0x8000);
+	if (addCtrl) SendKeyEvent(XK_Control_L, true);
+	SendKeyEvent('v', true);
+	SendKeyEvent('v', false);
+	if (addCtrl) SendKeyEvent(XK_Control_L, false);
+	FlushWriteQueue(true, 5);
+}
+
+void ClientConnection::OnContentPasteTimeout()
+{
+	omni_mutex_lock lock(m_clipMutex);
+	// A queued WM_TIMER from an earlier offer must not expire a new paste.
+	if (m_pasteFormats && GetTickCount() - m_pasteStarted < ContentPasteTimeoutMs)
+		return;
+	KillTimer(m_hwndcn, ContentPasteTimer);
+	if (!m_pasteFormats)
+		return;
+	m_pasteFormats = 0;
+	// Do not permanently classify a slow peer as lazy: every new paste
+	// can still use ordered delivery when its request arrives first.
+	if (IsContentPasteCurrent()) {
+		try {
+			SendPasteKeystroke();
+		} catch (...) {
+			PostMessage(m_hwndMain, WM_CLOSE, reconnectcounter, 1);
+		}
+	}
+}
+
 bool ClientConnection::HandlePasteRequest(CARD32 flags)
 {
 	if (!(flags & clipRequest))
@@ -5886,42 +5929,24 @@ bool ClientConnection::HandlePasteRequest(CARD32 flags)
 		return false;
 	m_pasteFormats = 0;
 	KillTimer(m_hwndcn, ContentPasteTimer);
-	auto current = [this]() {
-		const HWND focus = GetFocus();
-		return m_running && !m_opts->m_ViewOnly && !m_opts->m_DisableClipboard &&
-			(focus == m_hwndMain || focus == m_hwndcn) &&
-			GetTickCount() - m_pasteStarted < 3000 &&
-			GetClipboardSequenceNumber() == m_pasteSequence &&
-			!(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
-			!(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
-			(!m_pFileTransfer || (!m_pFileTransfer->m_fFileTransferRunning &&
-			 !m_pFileTransfer->m_fFileUploadRunning && !m_pFileTransfer->m_fFileDownloadRunning));
-	};
-	if (!current())
+	if (!IsContentPasteCurrent())
 		return true;
 	try {
 		ClipboardData data;
 		Clipboard outgoing(m_clipboard.settings.m_myCaps);
 		outgoing.settings = m_clipboard.settings;
-		if (!data.Load(NULL, true) || !current() ||
+		if (!data.Load(NULL, true) || !IsContentPasteCurrent() ||
 			!outgoing.UpdateExtended(data, clipRequest | formats) ||
 			!outgoing.m_bNeedToProvide ||
 			(outgoing.extendedClipboardDataMessage.GetFlags() & formats) != formats) {
 			MessageBeep(MB_ICONWARNING);
 			return true;
 		}
-		if (!current()) return true;
+		if (!IsContentPasteCurrent()) return true;
 		SendPastePacket(outgoing.extendedClipboardDataMessage);
-		if (GetClipboardSequenceNumber() != m_pasteSequence ||
-			(GetFocus() != m_hwndMain && GetFocus() != m_hwndcn)) return true;
+		if (!IsContentPasteCurrent()) return true;
 		m_sentSequence = m_pasteSequence;
-		// Ctrl may already have been released during the network round trip.
-		const bool addCtrl = !(GetKeyState(VK_CONTROL) & 0x8000);
-		if (addCtrl) SendKeyEvent(XK_Control_L, true);
-		SendKeyEvent('v', true);
-		SendKeyEvent('v', false);
-		if (addCtrl) SendKeyEvent(XK_Control_L, false);
-		FlushWriteQueue(true, 5);
+		SendPasteKeystroke();
 	} catch (const std::bad_alloc&) {
 		MessageBeep(MB_ICONWARNING);
 	} catch (...) {
@@ -6471,8 +6496,12 @@ void* ClientConnection::run_undetached(void* arg) {
 
 	{
 		omni_mutex_lock lock(m_clipMutex);
-		m_remoteSequence = GetClipboardSequenceNumber();
+		// Preserve the initial-clipboard guard (e.g. a copied login password)
+		// separately from sequences actually restored from the remote peer.
+		m_initialClipboardSequence = GetClipboardSequenceNumber();
+		m_remoteSequence = 0;
 		m_sentSequence = 0;
+		m_pasteFormats = 0;
 	}
 	m_running = true;
 	UpdateWindow(m_hwndcn);
@@ -7733,10 +7762,9 @@ void ClientConnection::ReadServerCutText()
 							ClipboardData newClipboard;
 							m_clipboardRetryData.clear();
 							m_clipboardLocalRetry = false;
-							m_pasteFormats = 0;
 							DWORD sequence = GetClipboardSequenceNumber();
-							m_remoteSequence = sequence;
-							if (newClipboard.Restore(m_hwndcn, extendedClipboardDataMessage)) {
+							if (newClipboard.Restore(m_hwndcn, extendedClipboardDataMessage, NULL, &m_remoteSequence)) {
+								m_pasteFormats = 0;
 								vnclog.Print(6, _T("Successfuly restored new clipboard data\n"));
 								m_clipboard.AcceptRemoteData(newClipboard);
 							} else {
@@ -7762,8 +7790,6 @@ void ClientConnection::ReadServerCutText()
 						omni_mutex_lock l(m_clipMutex);
 						m_clipboardRetryData.clear();
 						m_clipboardLocalRetry = false;
-						m_remoteSequence = GetClipboardSequenceNumber();
-						m_pasteFormats = 0;
 						m_clipboard.m_notifiedRemoteFormats = formats;
 						m_clipboard.m_requestedRemoteFormats = 0;
 					}
@@ -10712,12 +10738,7 @@ LRESULT CALLBACK ClientConnection::WndProchwnd(HWND hwnd, UINT iMsg, WPARAM wPar
 
 			case WM_TIMER:
 				if (wParam == ContentPasteTimer) {
-					omni_mutex_lock lock(_this->m_clipMutex);
-					if (!_this->m_pasteFormats || GetTickCount() - _this->m_pasteStarted >= 3000) {
-						KillTimer(hwnd, ContentPasteTimer);
-						if (_this->m_pasteFormats) MessageBeep(MB_ICONWARNING);
-						_this->m_pasteFormats = 0;
-					}
+					_this->OnContentPasteTimeout();
 					return 0;
 				}
 				if (wParam == ClipboardRetryTimer) {

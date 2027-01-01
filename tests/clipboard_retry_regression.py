@@ -14,7 +14,7 @@ HARNESS = r'''
 #include <cstdlib>
 #include <new>
 using CARD32 = unsigned long;
-constexpr CARD32 clipRequest = 0x04000000;
+constexpr CARD32 clipRequest = 0x02000000, clipText = 1, clipDIB = 8;
 constexpr int rfbClientCutText = 6, sz_rfbClientCutTextMsg = 8;
 struct rfbClientCutTextMsg { BYTE type, pad[3]; CARD32 length; };
 CARD32 Swap32IfLE(CARD32 value) { return value; }
@@ -22,15 +22,15 @@ int loads = 0, writes = 0, accepted = 0, scheduled = 0, killed = 0;
 bool loadOK = true, restoreOK = true, failWrite = false, failAllocation = false, timerOK = true;
 bool insideRestore = false, changeOnOpen = false;
 int emptied = 0;
-BOOL TestEmptyClipboard() { ++emptied; return TRUE; }
-HANDLE TestSetClipboardData(UINT, HANDLE handle) { GlobalFree(handle); return handle; }
+DWORD sequence = 10;
+BOOL TestEmptyClipboard() { ++emptied; ++sequence; return TRUE; }
+HANDLE TestSetClipboardData(UINT, HANDLE handle) { ++sequence; GlobalFree(handle); return handle; }
 #define EmptyClipboard TestEmptyClipboard
 #define SetClipboardData TestSetClipboardData
 int closeMessages = 0;
 BOOL TestPostMessage(HWND, UINT message, WPARAM, LPARAM) { if (message == WM_CLOSE) ++closeMessages; return TRUE; }
 #undef PostMessage
 #define PostMessage TestPostMessage
-DWORD sequence = 10;
 HWND owner = nullptr;
 DWORD TestSequence() { return sequence; }
 HWND TestOwner() { return owner; }
@@ -54,6 +54,7 @@ struct ClipboardHolder {
 struct ExtendedClipboardDataMessage {
     std::vector<BYTE> data = std::vector<BYTE>(4);
     void Reset() {}
+    bool HasFlag(CARD32 flag) { return flag == clipText; }
     int GetDataLength() { return (int)data.size(); }
     int GetRemainingLength() { return 4; }
     const BYTE* GetData() { return data.data(); }
@@ -71,7 +72,8 @@ struct ClipboardData {
     bool Load(HWND, bool) { ++loads; return loadOK; }
     DWORD ExtendedCRC() { return 123; }
     bool Decode(ExtendedClipboardDataMessage&) { insideRestore = true; return true; }
-    bool Restore(HWND, ExtendedClipboardDataMessage&, const DWORD* expectedSequence = nullptr);
+    CARD32 Formats() { return clipText; }
+    bool Restore(HWND, ExtendedClipboardDataMessage&, const DWORD* expectedSequence = nullptr, DWORD* restoredSequence = nullptr);
 };
 struct Clipboard {
     struct Settings { bool m_bSupportsEx = true; } settings;
@@ -91,6 +93,9 @@ struct ClientConnection {
     Clipboard m_clipboard;
     int m_clipMutex = 0;
     bool m_running = true, m_settingClipboardViewer = false;
+    DWORD m_remoteSequence = 0, m_sentSequence = 0;
+    CARD32 m_pasteFormats = 0;
+    void CancelContentPaste() { m_pasteFormats = 0; }
     HWND m_hwndcn = reinterpret_cast<HWND>(1), m_hwndMain = reinterpret_cast<HWND>(2);
     int reconnectcounter = 3;
     void WriteExactQueue(char*, int, int) { if (failWrite) throw Exception(); ++writes; }
@@ -129,9 +134,9 @@ int main() {
     cc.m_clipboardRetryData.assign(4, 0); cc.m_clipboardRetrySequence = sequence;
     restoreOK = false; cc.m_clipboardRetryAttempts = 0;
     cc.RetryClipboard();
-    require(!cc.m_clipboardRetryData.empty(), "failed remote apply remains pending");
+    require(!cc.m_clipboardRetryData.empty() && cc.m_remoteSequence == 0, "failed remote apply remains pending without marking local sequence remote");
     restoreOK = true; cc.RetryClipboard();
-    require(accepted == 1 && cc.m_clipboardRetryData.empty(), "remote apply recovers");
+    require(accepted == 1 && cc.m_clipboardRetryData.empty() && cc.m_remoteSequence == sequence, "remote apply recovers and records post-restore sequence");
     cc.m_clipboardRetryData.assign(4, 0); cc.m_clipboardRetrySequence = sequence;
     ++sequence; cc.RetryClipboard();
     require(accepted == 1 && cc.m_clipboardRetryData.empty(), "new local clipboard invalidates old remote retry");
